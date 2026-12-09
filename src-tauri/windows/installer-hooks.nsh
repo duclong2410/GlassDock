@@ -9,8 +9,8 @@
     ${If} $R6 != 0
       ${Break}
     ${EndIf}
-    ${If} $R7 = 0
-      ; Graceful WM_CLOSE so Lucent Safe Edition restores the native Windows taskbar before exiting.
+    ${If} $R7 < 3
+      ; Graceful WM_CLOSE so an open modal (Setup/Settings) closes first, then dock restores taskbar & exits.
       nsExec::Exec 'taskkill /IM "${MAINBINARYNAME}.exe"'
       Pop $R6
     ${EndIf}
