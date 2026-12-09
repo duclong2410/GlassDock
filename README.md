@@ -1,4 +1,10 @@
-# Lucent
+# Lucent Safe Edition
+
+> **Personal Hardened Build Notice**: This is a personal hardened, offline-first customization (`Lucent Safe Edition`) derived from [Ayoub-Yone/Lucent](https://github.com/Ayoub-Yone/Lucent) `v2.1.5` under the MIT License (`LICENSE`, `CREDITS.md`). It is **not** an official upstream release, disables/removes cloud providers, credential readers, telemetry trackers, hooks, updater, and screen capture, and isolates all data to `%APPDATA%\lucent-safe`.
+
+---
+
+# Lucent (Upstream Reference)
 
 Floating widget dock that replaces the Windows 10/11 taskbar (x64).
 

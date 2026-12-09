@@ -428,6 +428,15 @@ pub(crate) fn resolve_shortcut(path: &Path) -> Option<String> {
     shortcut_target_and_args(path).map(|(target, _)| target)
 }
 
+/// Thread-safe wrapper running `.lnk` resolution on `apps_enum`'s STA COM worker thread.
+pub fn resolve_shortcut_target(path: &str) -> Option<String> {
+    if !is_safe_local_file(path) {
+        return None;
+    }
+    let owned = path.to_string();
+    with_com(move || resolve_shortcut(Path::new(&owned)))
+}
+
 /// Target and arguments of a `.lnk` (a browser shortcut may carry `--profile-directory="Profile 1"`).
 fn shortcut_target_and_args(path: &Path) -> Option<(String, String)> {
     let path_str = path.to_string_lossy();
@@ -1416,6 +1425,26 @@ fn surface_existing(exe: &str) -> bool {
 
 pub fn shell_open(target: &str, args: Option<&str>) -> Result<(), String> {
     shell_exec("open", target, args, SW_SHOWNORMAL)
+}
+
+/// Spawn a local Windows executable or allowed URI on a dedicated STA COM thread with explicit `ShowWindow` mode.
+pub(crate) fn shell_open_show(target: String, args: Option<&'static str>, show: SHOW_WINDOW_CMD) -> Result<(), String> {
+    std::thread::Builder::new()
+        .name("lucent-safe-winx".into())
+        .spawn(move || {
+            unsafe {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+            }
+            let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let out = shell_exec("open", &target, args, show);
+            if hr.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+            out
+        })
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "launch thread panicked".to_string())?
 }
 
 /// Win+X style launch on its own STA thread (same reasons as `launch`): `verb` is "open" or

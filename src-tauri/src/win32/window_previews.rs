@@ -15,7 +15,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsIconic, PostMessageW, SC_CLOSE, SW_RESTORE, ShowWindow, WM_SYSCOMMAND,
+    GetWindowRect, IsIconic, IsZoomed, PostMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, ShowWindow,
+    WM_SYSCOMMAND,
 };
 
 use super::apps_enum;
@@ -85,6 +86,28 @@ pub fn close(hwnd: i64) -> Result<(), String> {
         return Err("window is not an open app window".into());
     }
     unsafe { PostMessageW(Some(hwnd_of(hwnd)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) }.map_err(|e| e.to_string())
+}
+
+/// Minimize or toggle maximize on a listed dock app window (no process termination).
+pub fn window_command(hwnd: i64, action: &str) -> Result<(), String> {
+    if !listed(hwnd) {
+        return Err("window is not an open app window".into());
+    }
+    let h = hwnd_of(hwnd);
+    unsafe {
+        match action {
+            "minimize" => {
+                let _ = ShowWindow(h, SW_MINIMIZE);
+                Ok(())
+            }
+            "maximize" => {
+                let cmd = if IsZoomed(h).as_bool() { SW_RESTORE } else { SW_MAXIMIZE };
+                let _ = ShowWindow(h, cmd);
+                Ok(())
+            }
+            _ => Err(format!("unknown window action '{action}'")),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

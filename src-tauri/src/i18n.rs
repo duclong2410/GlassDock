@@ -25,9 +25,9 @@ const CODES: [&str; 14] = ["fr", "en", "es", "de", "tr", "ar", "ja", "pt", "it",
 const LANGS: [Lang; 14] = [Lang::Fr, Lang::En, Lang::Es, Lang::De, Lang::Tr, Lang::Ar, Lang::Ja, Lang::Pt, Lang::It, Lang::Ru, Lang::Ko, Lang::Zh, Lang::Nl, Lang::Fa];
 
 impl Lang {
-    /// Case-insensitive like the UI's `normalizeLang`; French for anything unknown.
+    /// Case-insensitive like the UI's `normalizeLang`; English for anything unknown.
     pub fn parse(code: &str) -> Lang {
-        CODES.iter().position(|c| c.eq_ignore_ascii_case(code)).map_or(Lang::Fr, |i| LANGS[i])
+        CODES.iter().position(|c| c.eq_ignore_ascii_case(code)).map_or(Lang::En, |i| LANGS[i])
     }
 }
 

@@ -1,23 +1,21 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for all lucent windows",
+  "description": "Least-privilege capability for interactive Lucent Safe Edition windows (excludes toast)",
   "windows": [
     "dock",
     "dock-*",
-    "toast",
     "picker",
     "settings",
     "setup",
     "mini-player"
   ],
   "permissions": [
-    "core:default",
+    "core:event:default",
     "core:window:allow-hide",
     "core:window:allow-show",
     "core:window:allow-set-focus",
     "core:window:allow-start-dragging",
-    "core:window:allow-set-ignore-cursor-events",
     "core:window:allow-set-position"
   ]
 }
