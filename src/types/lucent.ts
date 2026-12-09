@@ -1,13 +1,13 @@
-// Shared TypeScript contracts between the Rust backend and every lucent window.
+// Shared TypeScript contracts between the Rust backend and every Lucent Safe Edition window.
 
 import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 
 // ---------------------------------------------------------------- themes & sizes
 
-/** beige + obsidian … cerulean: matte bars in the app-icon tile colours, each with its own app icon. */
+/** Non-DXGI themes: frosted default, matte app-icon colours, white, black, and transparent. */
 export type ThemeId =
-  | "liquid-glass" | "matte-glass" | "white" | "beige" | "black"
+  | "frosted" | "liquid-glass" | "matte-glass" | "white" | "beige" | "black"
   | "obsidian" | "cobalt" | "purple" | "teal" | "frost" | "rose" | "orange" | "cerulean"
   /** Fully transparent: no fill on the bar or its pills, only a hairline; icons and text sit on the wallpaper. */
   | "transparent";
@@ -16,10 +16,6 @@ export type SizePreset = "xs" | "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top" | "left" | "right";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
 export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh" | "nl" | "fa";
-/** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
-export type WindowAnimationStyle = "genie" | "pop" | "glide" | "windows" | "none";
-/** Genie length preset: fast 190 ms, normal 260 ms, smooth 340 ms (other styles scale with it). */
-export type WindowAnimationSpeed = "fast" | "normal" | "smooth";
 export type GlassTint = "clear" | "azure" | "violet" | "mint" | "smoke" | "rose" | "amber" | "ocean";
 
 export interface ThemeTokens {
@@ -65,35 +61,6 @@ export interface WorldClock {
   timeZone: string;
 }
 
-export interface AutomationSettings {
-  preMeetingPause: { enabled: boolean; minutes: number };
-  aiLimitWarning: { enabled: boolean; thresholdPercent: number; criticalPercent: number; horizonHours: number };
-  revenueMilestone: { enabled: boolean; milestones: number[] };
-  renewalReminder: { enabled: boolean; hours: number; keywords: string[] };
-}
-
-export interface ProviderSettings {
-  leetcodeUsername: string;
-  githubUsername: string;
-  xUsername: string;
-  youtubeChannelId: string;
-  instagramUserId: string;
-  tiktokUsername: string;
-  gmailAddress: string;
-  apiCounterUrl: string;
-  apiCounterJsonPath: string;
-  apiCounterLabel: string;
-  weatherLatitude: number;
-  weatherLongitude: number;
-  weatherCity: string;
-  weatherFahrenheit: boolean;
-  revenueGoal: number;
-  deepseekBudget: number;
-  grokBudget: number;
-  useLocalCliCredentials: boolean;
-  pollMinutes: number;
-}
-
 export interface Settings {
   theme: ThemeId;
   size: SizePreset;
@@ -108,35 +75,26 @@ export interface Settings {
   /** Over a fullscreen app, a still cursor resting 650 ms at the docked edge peeks the dock (off by default). */
   fullscreenDwellReveal: boolean;
   dockAllMonitors: boolean;
-  /** « Verre liquide sur tous les écrans »: extra docks get their own live capture (more CPU / RAM). */
-  glassAllMonitors: boolean;
-  /** « Masquer automatiquement le dock »: slides away when the cursor leaves, back at the screen edge. */
+  /** Slides away when the cursor leaves, back at the screen edge. */
   autoHideDock: boolean;
-  /** macOS genie when a dock window minimizes / restores; off = Windows' own animation. */
-  macosWindowAnimation: boolean;
-  windowAnimationStyle: WindowAnimationStyle;
-  windowAnimationSpeed: WindowAnimationSpeed;
   /** Dock glass tint (shader ambient palette); cover-art colours take over while Ambiance Musique plays. */
   glassTint: GlassTint;
   /** First-launch Setup Wizard finished (false only on a fresh install). */
   hasCompletedSetup: boolean;
-  simulation: boolean;
   doNotDisturb: boolean;
   launchAtLogin: boolean;
-  /** « Mode économie (PC peu puissant) »: glass at 15 fps, slower hardware sampling. On by default on a low-end PC. */
+  /** Eco mode: slower hardware sampling and paused looping decorations. */
   ecoMode: boolean;
   accent: string;
   language: Language;
-  /** « Clair ↔ Givré »: 0 ultra-clear optical glass .. 1 deep matte frost (liquid-glass themes). */
+  /** Frosted surface diffusion level (0..1) for non-capture frosted themes. */
   glassFrostLevel: number;
-  /** « Mode Clear »: no bar background, each widget floats in its own capsule. */
+  /** Mode Clear: no bar background, each widget floats in its own capsule. */
   clearMode: boolean;
-  /** « Ambiance Musique »: soft glow tinted by the playing track's cover art. */
+  /** Ambiance Musique: soft glow tinted by the playing track's cover art. */
   musicAmbiance: boolean;
-  /** « Effet de bulle »: the capsule swells under the cursor (every theme). */
+  /** Bulge effect: the capsule swells under the cursor (WebGL2 non-capture shader). */
   glassBulge: boolean;
-  /** « Visible dans les captures »: liquid glass over a still desktop snapshot so the dock shows in screenshots. */
-  captureVisible: boolean;
   /** Module Manager: widget modules switched off (hidden from the dock and the picker; layout kept). */
   disabledModules: string[];
   /** "all" = every app window on the dock; "monitor" = only windows on the dock's monitor. */
@@ -147,10 +105,6 @@ export interface Settings {
   appsMax: number;
   /** Percent per wheel notch over a dock app icon: 1, 2 or 5. */
   appVolumeStep: number;
-  /** A lone Windows key press opens Lucent search instead of Start. */
-  winKeySearch: boolean;
-  /** A lone Windows key press opens Lucent's Start menu instead of Windows' (wins over `winKeySearch`). */
-  winKeyMenu: boolean;
   /** Alt+Space opens Lucent search (off by default: Windows' window menu and PowerToys Run use it). */
   searchHotkey: boolean;
   /** "float": windows go under the dock; "reserve": maximized windows stop above it (never with auto-hide). */
@@ -159,78 +113,84 @@ export interface Settings {
   dockOffset: number;
   /** Top / bottom dock spans the whole screen edge with square corners, flush with it, like the Windows taskbar. */
   fullWidth: boolean;
-  /** « Contour », every theme: border, inner lip, tile rings and glass rim on the bar (on by default). */
+  /** Bar outline: border, inner lip, tile rings and rim on the bar (on by default). */
   barOutline: boolean;
   /** Clock format: "auto" follows the language, "12h" / "24h" in any language. */
   timeFormat: "auto" | "12h" | "24h";
-  /** Start button picture: a stored media file name (wgmedia://), null = the default mark. */
-  startButtonImagePath: string | null;
   /** Start button width in square tiles (1..4), dragged from its edge. */
   startButtonWidth: number;
-  /** Settings › Avancé « CSS personnalisé »: the user's stylesheet, applied to the docks only (<= 32 KB). */
-  customCss: string;
-  /** How the picture fills the Start button. */
-  startButtonFit: "cover" | "contain";
   /** Dock corner radius in px; cards stay concentric (radius − padding). */
   dockRadius: number;
-  /** Liquid-glass refraction multiplier, 0.5 .. 2 (1 = calibrated). */
-  glassRefraction: number;
   pomodoroFocusMinutes: number;
   pomodoroBreakMinutes: number;
   worldClocks: WorldClock[];
-  automations: AutomationSettings;
-  providers: ProviderSettings;
-  prayer: PrayerSettings;
+  windowAnimationEnabled: boolean;
+  windowAnimationStyle: WindowAnimationStyle;
+  windowAnimationSpeed: WindowAnimationSpeed;
+  glassRefraction?: number;
 }
 
-export type PrayerKey = "fajr" | "sunrise" | "dhuhr" | "asr" | "maghrib" | "isha";
+export type WindowAnimationStyle = "genie" | "pop" | "glide" | "windows" | "none";
+export type WindowAnimationSpeed = "fast" | "normal" | "smooth";
 
-export interface PrayerSettings {
-  source: "mawaqit" | "city";
-  mosqueSlug: string;
-  mosqueName: string;
-  city: string;
-  latitude: number;
-  longitude: number;
-  /** Aladhan method: 3 MWL, 12 UOIF, 2 ISNA, 4 Umm al-Qura. */
-  method: number;
-  /** 0 (off), 5, 10 or 15. */
-  reminderMinutes: number;
-  alerts: PrayerKey[];
-  chime: boolean;
-  nativeToasts: boolean;
+export interface WallpaperInfo {
+  hasImage: boolean;
+  mime: string;
+  hash: string;
+  fallbackRgb: [number, number, number];
+  monitorRect: [number, number, number, number];
+  windowRect: [number, number, number, number];
+  style: string;
 }
 
-export interface PrayerDay {
-  date: string;
-  /** "HH:MM" in PrayerKey order. */
-  times: string[];
-  /** Mawaqit iqama for the 5 prayers: "+10" or "HH:MM". */
-  iqama: string[] | null;
-}
-
-export interface PrayerData {
-  source: "mawaqit" | "city";
-  name: string;
-  city: string;
-  method: number;
-  days: PrayerDay[];
-  offline: boolean;
-}
-
-export interface GeoPlace {
-  name: string;
-  country: string;
-  admin: string;
-  latitude: number;
-  longitude: number;
-}
-
-export interface Mosque {
-  slug: string;
-  name: string;
-  location: string;
-}
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "frosted",
+  size: "medium",
+  position: "bottom",
+  monitor: null,
+  monitorPinned: false,
+  taskbarMode: "native",
+  hideOnFullscreen: true,
+  desktopOnly: false,
+  fullscreenDwellReveal: false,
+  dockAllMonitors: false,
+  autoHideDock: true,
+  glassTint: "clear",
+  hasCompletedSetup: false,
+  doNotDisturb: false,
+  launchAtLogin: false,
+  ecoMode: true,
+  accent: "#0A84FF",
+  language: "en",
+  glassFrostLevel: 0.2,
+  clearMode: false,
+  musicAmbiance: false,
+  glassBulge: true,
+  disabledModules: [],
+  appsScope: "all",
+  appOrder: [],
+  appsMax: 0,
+  appVolumeStep: 5,
+  searchHotkey: false,
+  windowOverlap: "float",
+  dockOffset: 10,
+  fullWidth: false,
+  barOutline: true,
+  timeFormat: "auto",
+  startButtonWidth: 1,
+  dockRadius: 22,
+  pomodoroFocusMinutes: 25,
+  pomodoroBreakMinutes: 5,
+  worldClocks: [
+    { label: "NYC", timeZone: "America/New_York" },
+    { label: "LDN", timeZone: "Europe/London" },
+    { label: "TYO", timeZone: "Asia/Tokyo" },
+  ],
+  windowAnimationEnabled: false,
+  windowAnimationStyle: "genie",
+  windowAnimationSpeed: "normal",
+  glassRefraction: 1,
+};
 
 export interface DockLayout {
   position: DockPosition;
@@ -247,12 +207,8 @@ export type Span = "1x1" | "2x1" | "3x1" | "auto";
 
 export type WidgetCategory =
   | "Apps"
-  | "AI"
   | "Media"
   | "Productivity"
-  | "Revenue"
-  | "Social"
-  | "Developer"
   | "System"
   | "Utilities";
 
@@ -277,7 +233,6 @@ export interface WidgetDefinition {
   defaultSize: Span;
   icon: LucideIcon;
   keywords: string[];
-  providerId?: ProviderId;
   /** What the module reads or changes on this PC (Module Manager badges). */
   capabilities?: Capability[];
   component: ComponentType<WidgetProps>;
@@ -285,7 +240,6 @@ export interface WidgetDefinition {
 
 /** Module capability badges (Settings › Modules). */
 export type Capability =
-  | "clipboard:read"
   | "system:audio"
   | "system:display"
   | "system:power"
@@ -293,136 +247,9 @@ export type Capability =
   | "system:network"
   | "system:devices"
   | "fs:read"
-  | "fs:appdata"
-  | "network:fetch"
-  | "account:token";
+  | "fs:appdata";
 
-// ---------------------------------------------------------------- providers
-
-export type ProviderId =
-  | "claude"
-  | "chatgpt"
-  | "gemini"
-  | "grok"
-  | "deepseek"
-  | "glm"
-  | "stripe"
-  | "polar"
-  | "dodo"
-  | "datafast"
-  | "gmail"
-  | "x"
-  | "youtube"
-  | "instagram"
-  | "tiktok"
-  | "github"
-  | "leetcode"
-  | "api_counter"
-  | "weather"
-  | "calendar"
-  | "prayer";
-
-export type ProviderStatus = "unconfigured" | "ok" | "error" | "simulated";
-
-export interface ProviderResult<T = unknown> {
-  id: ProviderId;
-  status: ProviderStatus;
-  data: T | null;
-  error: string | null;
-  fetchedAt: number;
-}
-
-export interface UsageTier {
-  key: string;
-  label: string;
-  percent: number;
-  resetsAt: string | null;
-  windowSeconds: number | null;
-}
-
-export interface AiUsageData {
-  provider: string;
-  plan: string | null;
-  tiers: UsageTier[];
-  balance?: number;
-  budget?: number;
-  currency?: string;
-}
-
-export interface RevenueData {
-  provider: string;
-  currency: string;
-  total30d: number;
-  previous30d: number;
-  net30d: number;
-  deltaPercent: number;
-  daily: number[];
-  goal: number;
-}
-
-export interface GmailData {
-  unread: number;
-  today: number;
-  account: string;
-}
-
-export interface SocialData {
-  followers: number;
-  deltaToday: number;
-  handle: string;
-  metric: "followers" | "subscribers";
-}
-
-export interface GithubData {
-  login: string;
-  weeks: number[][];
-  total: number;
-  notifications: number;
-  notificationsMore: boolean;
-}
-
-export interface LeetcodeData {
-  username: string;
-  solved: number;
-  easy: number;
-  medium: number;
-  hard: number;
-  streak: number;
-  maxStreak: number;
-}
-
-export interface ApiCounterData {
-  value: number;
-  deltaToday: number;
-  label: string;
-}
-
-export interface WeatherHour {
-  time: string;
-  temp: number | null;
-  code: number | null;
-  precip: number | null;
-}
-
-export interface WeatherData {
-  city: string;
-  unit: "F" | "C";
-  current: number | null;
-  code: number | null;
-  isDay: boolean;
-  high: number | null;
-  low: number | null;
-  hourly: WeatherHour[];
-  /** 7 days, today first. */
-  daily?: WeatherDay[];
-}
-
-export interface WeatherDay {
-  date: string;
-  code: number | null;
-  high: number | null;
-  low: number | null;
-}
+// ---------------------------------------------------------------- local calendar
 
 export interface CalendarEvent {
   uid: string;
@@ -433,12 +260,7 @@ export interface CalendarEvent {
   location: string | null;
   url: string | null;
   calendar: string | null;
-  /** Part of a repeating series (RRULE). */
-  recurring?: boolean;
-}
-
-export interface CalendarData {
-  events: CalendarEvent[];
+  local?: boolean;
 }
 
 // ---------------------------------------------------------------- native data
@@ -468,7 +290,7 @@ export interface WindowPreview {
   title: string;
   isMinimized: boolean;
   isActive: boolean;
-  /** PNG data URL; null when minimized or nothing could be rendered. */
+  /** PNG data URL; null when minimized or using DWM live thumbnail / title-only mode. */
   thumbnail: string | null;
 }
 
@@ -511,7 +333,7 @@ export interface TrayIcon {
   /** PNG data URL. */
   iconPng: string | null;
   isHiddenOverflow: boolean;
-  /** lucent's own entry: the dock handles Open / Settings / Quit itself. */
+  /** Lucent's own entry: the dock handles Open / Settings / Quit itself. */
   isSelf: boolean;
 }
 
@@ -545,14 +367,6 @@ export interface AppHit {
   folder: string | null;
 }
 
-export interface AccountStatus {
-  provider: "claude" | "chatgpt" | "gemini";
-  connected: boolean;
-  source: "cli" | "manual" | "none";
-  cliInstalled: boolean;
-  detail: string | null;
-}
-
 export interface MediaState {
   available: boolean;
   title: string;
@@ -571,22 +385,7 @@ export interface MediaState {
   canSeek: boolean;
 }
 
-/** Clipboard history item (`clipboard:changed`). */
-export interface ClipItem {
-  id: number;
-  kind: "text" | "image";
-  /** First 400 characters (text items). */
-  text: string;
-  chars: number;
-  /** PNG data URL, at most 240 px (image items). */
-  thumb: string | null;
-  width: number;
-  height: number;
-  pinned: boolean;
-  at: number;
-}
-
-/** « Micro » widget (`mic_state`). */
+/** Microphone widget (`mic_state`). */
 export interface MicState {
   available: boolean;
   name: string;
@@ -602,20 +401,6 @@ export interface MicState {
 export interface TopProcesses {
   cpu: { name: string; percent: number; processes: number }[];
   memory: { name: string; bytes: number; processes: number }[];
-}
-
-/** « Récemment ouverts » (`recent_files`). */
-export interface RecentItem {
-  path: string;
-  name: string;
-  isDir: boolean;
-  openedAt: number;
-}
-
-/** A Chromium browser profile (`browser_profiles`): `dir` is its folder under « User Data ». */
-export interface BrowserProfile {
-  dir: string;
-  name: string;
 }
 
 /** Sunrise / sunset (`sun_times`), Unix ms; null in polar night / midnight sun. */
@@ -656,9 +441,9 @@ export interface RadioStatus {
 /** One installed keyboard (Keyboard tile list). `hkl` goes back as is to `setKeyboardLayout`. */
 export interface KeyboardLayoutEntry {
   hkl: number;
-  /** ISO 639-2, uppercased ("FRA"). */
+  /** ISO 639-2, uppercased ("ENG"). */
   code: string;
-  /** The language in its own words ("Français (France)"). */
+  /** The language in its own words ("English (United States)"). */
   name: string;
   /** The foreground app types with it. */
   active: boolean;
@@ -690,19 +475,6 @@ export interface TelemetrySample {
   vramTotalGb: number | null;
 }
 
-export interface ScreenTimeApp {
-  app: string;
-  domain: string | null;
-  seconds: number;
-}
-
-export interface ScreenTimeDay {
-  day: string;
-  totalSeconds: number;
-  hourly: number[];
-  topApps: ScreenTimeApp[];
-}
-
 export interface Todo {
   id: number;
   listId: string;
@@ -715,7 +487,6 @@ export interface Todo {
 // ---------------------------------------------------------------- toasts & events
 
 export type ToastAction =
-  | { kind: "open"; target: string }
   | { kind: "window"; label: "settings" | "picker" }
   | { kind: "dismiss" };
 
@@ -723,27 +494,15 @@ export interface ToastSpec {
   id: string;
   title: string;
   subtitle?: string;
-  kind?: "calendar" | "ai" | "revenue" | "renewal" | "system" | "prayer";
+  kind?: "calendar" | "system";
   actionLabel?: string;
   action?: ToastAction;
-  /** Second pill (e.g. « Résilier » next to « Garder »). */
   secondaryLabel?: string;
   secondaryAction?: ToastAction;
   durationMs?: number;
 }
 
-export interface UpcomingEvent {
-  event: CalendarEvent;
-  minutesUntil: number;
-  startTimeFormatted: string;
-}
-
-export interface CalendarTick {
-  now: number;
-  upcoming: UpcomingEvent[];
-}
-
-// ---------------------------------------------------------------- quick settings lists, desktops, tasks, shelf
+// ---------------------------------------------------------------- quick settings lists, desktops
 
 export interface WifiNetwork {
   ssid: string;
@@ -765,20 +524,7 @@ export interface BtDevice {
 }
 
 export interface Desktops {
-  /** Task View order; "" = unnamed (« Bureau n »). */
+  /** Task View order; "" = unnamed. */
   names: string[];
   current: number;
-}
-
-export interface HungApp {
-  pid: number;
-  name: string;
-  title: string;
-  iconKey: string;
-}
-
-export interface ShelfItem {
-  path: string;
-  name: string;
-  isDir: boolean;
 }

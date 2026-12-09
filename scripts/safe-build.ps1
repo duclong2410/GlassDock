@@ -44,19 +44,30 @@ try {
   npx vite build
   if ($LASTEXITCODE -ne 0) { throw "vite build failed ($LASTEXITCODE)" }
 
-  Write-Host "[4/8] Updating Rust dependency versions (SEC-13: serde_json >= 1.0.157, url >= 2.5.9)..."
+  Write-Host "[4/8] Syncing Rust lockfile & security floors (SEC-13: serde_json >= 1.0.157, url >= 2.5.9)..."
   Push-Location $TauriDir
   try {
     if (-not $SkipLockUpdate) {
+      cargo update -p lucent
+      if ($LASTEXITCODE -ne 0) { throw "cargo update -p lucent failed ($LASTEXITCODE)" }
       cargo update -p serde_json -p url
       if ($LASTEXITCODE -ne 0) { throw "cargo update failed ($LASTEXITCODE)" }
     }
     $lock = Get-Content (Join-Path $TauriDir 'Cargo.lock') -Raw
+    if ($lock -match 'name = "(reqwest|tauri-plugin-updater|ical|chrono-tz)"') {
+      throw "Cargo.lock still references removed crate $($Matches[1])"
+    }
     if ($lock -match 'name = "serde_json"\r?\nversion = "1\.0\.(1[0-4]\d|15[0-6])"') {
       throw "Cargo.lock still resolves vulnerable serde_json < 1.0.157"
     }
     if ($lock -match 'name = "url"\r?\nversion = "2\.5\.[0-8]"') {
       throw "Cargo.lock still resolves vulnerable url < 2.5.9"
+    }
+    if (Get-Command 'cargo-audit' -ErrorAction SilentlyContinue) {
+      cargo audit
+      if ($LASTEXITCODE -ne 0) { throw "cargo audit reported vulnerabilities ($LASTEXITCODE)" }
+    } else {
+      Write-Warning "cargo-audit not installed; run 'cargo install cargo-audit && cargo audit' before shipping."
     }
   } finally {
     Pop-Location

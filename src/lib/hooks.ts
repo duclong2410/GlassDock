@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { getHub, setHub, useHub } from "../engine/DataHub";
-import { SAMPLE_MEDIA, SAMPLE_PROVIDER_DATA, sampleTelemetry } from "../widgets/samples";
-import { ipc } from "./ipc";
-import type { MediaState, ProviderId, ProviderResult, Settings, TelemetrySample } from "../types/lucent";
+import { SAMPLE_CALENDAR_EVENTS, SAMPLE_MEDIA, sampleTelemetry } from "../widgets/samples";
+import { ipc, subscribe } from "./ipc";
+import type { CalendarEvent, MediaState, Settings, TelemetrySample } from "../types/lucent";
 
 /** True inside the widget picker: hooks fall back to sample data so previews are never empty. */
 export const PreviewContext = createContext(false);
@@ -72,27 +72,43 @@ export async function patchSettings(mutate: (s: Settings) => Settings): Promise<
   return ipc.updateSettings(next);
 }
 
-export interface ProviderView<T> {
-  status: ProviderResult["status"] | "loading";
-  data: T | null;
-  error: string | null;
-  fetchedAt: number | null;
+export interface LocalEventsView {
+  events: CalendarEvent[];
+  loading: boolean;
   isSample: boolean;
 }
 
-export function useProvider<T>(id: ProviderId): ProviderView<T> {
+/** Local-only calendar events from SQLite (`list_local_events`), refreshed on `"calendar:changed"`. */
+export function useLocalEvents(): LocalEventsView {
   const preview = usePreview();
-  const result = useHub((s) => s.providers[id]);
-  return useMemo(() => {
-    if (result?.data) {
-      return { status: result.status, data: result.data as T, error: result.error, fetchedAt: result.fetchedAt, isSample: false };
-    }
-    if (preview && SAMPLE_PROVIDER_DATA[id]) {
-      return { status: "simulated", data: SAMPLE_PROVIDER_DATA[id] as T, error: null, fetchedAt: null, isSample: true };
-    }
-    if (!result) return { status: "loading", data: null, error: null, fetchedAt: null, isSample: false };
-    return { status: result.status, data: null, error: result.error, fetchedAt: result.fetchedAt, isSample: false };
-  }, [result, preview, id]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loading, setLoading] = useState(!preview);
+
+  useEffect(() => {
+    if (preview) return;
+    let alive = true;
+    const load = () => {
+      void ipc
+        .listLocalEvents()
+        .then((list) => {
+          if (!alive) return;
+          setEvents(Array.isArray(list) ? list : []);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (alive) setLoading(false);
+        });
+    };
+    load();
+    const off = subscribe("calendar:changed", load);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [preview]);
+
+  if (preview) return { events: SAMPLE_CALENDAR_EVENTS, loading: false, isSample: true };
+  return { events, loading, isSample: false };
 }
 
 const SAMPLE_TELEMETRY = sampleTelemetry();
@@ -120,7 +136,7 @@ export function useMedia(): MediaState {
 }
 
 /** Persisted per-widget UI state (pomodoro progress, stopwatch, etc.).
- *  Existing keys keep their `winglass.` prefix: renaming one would drop the state saved before the Lucent rename. */
+ *  Existing keys keep their `winglass.` prefix so state persists across updates. */
 export function useLocalState<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
   const [value, setValue] = useState<T>(() => {
     try {

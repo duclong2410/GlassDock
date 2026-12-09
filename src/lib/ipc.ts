@@ -1,19 +1,16 @@
-// Typed wrappers around every Tauri command and cross-window event.
+// Typed wrappers around every Tauri command and cross-window event (Lucent Safe Edition).
 
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   UsbDrive,
-  AccountStatus,
   AppEntry,
   AppAudio,
   AppHit,
   BrightnessDisplay,
-  ClipItem,
+  CalendarEvent,
   KeyboardLayoutEntry,
   MicState,
-  RecentItem,
-  BrowserProfile,
   SunTimes,
   SystemDetails,
   TopProcesses,
@@ -26,11 +23,6 @@ import type {
   DockPosition,
   LayoutItem,
   MediaState,
-  ProviderId,
-  ProviderResult,
-  GeoPlace,
-  Mosque,
-  ScreenTimeDay,
   Settings,
   TaskbarMode,
   TelemetrySample,
@@ -40,11 +32,10 @@ import type {
   WifiNetwork,
   BtDevice,
   Desktops,
-  HungApp,
-  ShelfItem,
+  WallpaperInfo,
 } from "../types/lucent";
 
-/** An extra dock on another screen (« Dock sur tous les écrans »): no live glass, no auto-hide, no genie targets. */
+/** An extra dock on another screen (opt-in multi-monitor): no singleton loops. */
 export const isExtraDock = new URLSearchParams(window.location.search).has("extra");
 
 export type HitRect = [number, number, number, number];
@@ -53,9 +44,8 @@ export const ipc = {
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (settings: Settings) => invoke<Settings>("update_settings", { settings }),
   getDockLayout: () => invoke<DockLayout>("get_dock_layout"),
-  geocodeCity: (query: string, language: string) => invoke<GeoPlace[]>("geocode_city", { query, language }),
-  searchMawaqitMosques: (query: string) => invoke<Mosque[]>("search_mawaqit_mosques", { query }),
   notifyNative: (title: string, body: string) => invoke<void>("notify_native", { title, body }),
+  listLocalEvents: () => invoke<CalendarEvent[]>("list_local_events"),
   addLocalEvent: (title: string, start: string, end: string) => invoke<void>("add_local_event", { title, start, end }),
   deleteLocalEvent: (uid: string) => invoke<void>("delete_local_event", { uid }),
   /** `rects` in CSS px; `cssWidth` = window.innerWidth (the backend derives the real scale from it). */
@@ -77,7 +67,6 @@ export const ipc = {
     return invoke<void>("close_window", { label });
   },
 
-  setGlassRect: (rect: HitRect) => invoke<void>("set_glass_rect", { rect }),
   overlayReady: () => invoke<void>("overlay_ready"),
   /** Show a Lucent toast; the backend creates the toast window on demand. */
   pushToast: (spec: ToastSpec) => invoke<void>("push_toast", { spec }),
@@ -85,34 +74,21 @@ export const ipc = {
   toastIdle: () => invoke<void>("toast_idle"),
   /** This window shows live telemetry (a hardware tile, Quick Toggles, the Windows menu) or no longer does. */
   setTelemetryDemand: (wanted: boolean) => invoke<void>("set_telemetry_demand", { wanted }),
-  getGlassStatus: () => invoke<string>("get_glass_status"),
   /** The signed-in user's display name, as the Windows Start menu shows it. */
   userDisplayName: () => invoke<string>("user_display_name"),
-  /** The Start menu card's rect (CSS px) while open, null once closed: the desktop behind it is captured. */
-  setMenuBackdrop: (rect: [number, number, number, number] | null) => invoke<void>("set_menu_backdrop", { rect, cssWidth: window.innerWidth }),
 
   listApps: () => invoke<AppEntry[]>("list_apps"),
   getAppIcon: (key: string) => invoke<string | null>("get_app_icon", { key }),
-  /** `icon`: the dock icon's screen rect [l, t, r, b] in physical px, for the genie minimize / restore. */
-  activateWindow: (hwnd: number, icon?: [number, number, number, number]) => invoke<void>("activate_window", { hwnd, icon: icon ?? null }),
-  /** Pointer down on a dock icon: the genie snapshot starts before the click lands. */
-  geniePrepare: (hwnd: number) => invoke<void>("genie_prepare", { hwnd }),
-  /** Settings preview: a stand-in window pours into the dock and back at the current speed. */
-  previewWindowAnimation: () => invoke<void>("preview_window_animation"),
-  /** Each dock-listed window's icon rect (screen px): target of the title-bar minimize genie. */
-  setDockIconRects: (icons: [number, [number, number, number, number]][]) => invoke<void>("set_dock_icon_rects", { icons }),
+  activateWindow: (hwnd: number, icon?: [number, number, number, number]) =>
+    invoke<void>("activate_window", { hwnd, icon: icon ?? null }),
+
+  getWallpaperInfo: () => invoke<WallpaperInfo>("get_wallpaper_info"),
+  getWallpaperImage: () => invoke<ArrayBuffer>("get_wallpaper_image"),
   getAppWindowPreviews: (appId: string) => invoke<WindowPreview[]>("get_app_window_previews", { appId }),
   focusAppWindow: (hwnd: number) => invoke<void>("focus_app_window", { hwnd }),
   closeAppWindow: (hwnd: number) => invoke<void>("close_app_window", { hwnd }),
-  endAppTask: (hwnds: number[]) => invoke<void>("end_app_task", { hwnds }),
-  /** Main dock only: lone Windows key -> `search:open` (hook installed) or Start (removed). */
-  setWinKeySearch: (enabled: boolean) => invoke<void>("set_win_key_search", { enabled }),
-  /** The page handled lone Windows key press `press`: without it the backend gives the key back to Windows. */
-  winKeyAck: (press: number) => invoke<void>("winkey_ack", { press }),
-  /** `null`: this is the latest version; else the version now downloading (it installs and relaunches Lucent). */
-  checkForUpdate: () => invoke<string | null>("check_for_update"),
   launchApp: (path: string) => invoke<void>("launch_app", { path }),
-  /** « Nouvelle fenêtre »: starts the app again (a browser with its new-window switch), never focuses the open one. */
+  /** Opens a new window of the app without focusing the open one. */
   launchNewWindow: (path: string) => invoke<void>("launch_new_window", { path }),
   /** "off", "on", or "taken" when another app already owns Alt+Space. */
   searchHotkeyStatus: () => invoke<"off" | "on" | "taken">("search_hotkey_status"),
@@ -121,7 +97,6 @@ export const ipc = {
   unpinApp: (target: string) => invoke<void>("unpin_app", { target }),
   pinPaths: (paths: string[]) => invoke<number>("pin_paths", { paths }),
   pickProgram: () => invoke<string | null>("pick_program"),
-  shelfDrag: (path: string) => invoke<void>("shelf_drag", { path }),
   openTarget: (target: string) => invoke<void>("open_target", { target }),
   searchInstalledApps: (query: string) => invoke<AppHit[]>("search_installed_apps", { query }),
 
@@ -146,27 +121,14 @@ export const ipc = {
   mediaState: () => invoke<MediaState>("media_state"),
   mediaCommand: (action: "toggle" | "pause" | "play" | "next" | "previous") => invoke<void>("media_command", { action }),
   mediaPause: () => invoke<void>("media_pause"),
-  mediaOpenSource: () => invoke<string>("media_open_source"),
   mediaSeek: (positionMs: number) => invoke<void>("media_seek", { positionMs: Math.max(0, Math.round(positionMs)) }),
 
-  /** Starts the clipboard listener on first call. */
-  clipboardList: () => invoke<ClipItem[]>("clipboard_list"),
-  /** "pasted" into the last focused app, or "copied" when there was none. */
-  clipboardPaste: (id: number) => invoke<"pasted" | "copied">("clipboard_paste", { id }),
-  clipboardPin: (id: number, pinned: boolean) => invoke<ClipItem[]>("clipboard_pin", { id, pinned }),
-  clipboardDelete: (id: number) => invoke<ClipItem[]>("clipboard_delete", { id }),
-  clipboardClear: () => invoke<ClipItem[]>("clipboard_clear"),
   systemDetails: () => invoke<SystemDetails>("system_details"),
-  clearRam: () => invoke<number>("clear_ram"),
   micState: () => invoke<MicState>("mic_state"),
   micSetMute: (muted: boolean) => invoke<MicState>("mic_set_mute", { muted }),
   topProcesses: () => invoke<TopProcesses>("top_processes"),
-  recentFiles: () => invoke<RecentItem[]>("recent_files"),
-  /** Only paths from `recentFiles`; programs and scripts are revealed, never run. */
-  openRecent: (path: string) => invoke<void>("open_recent", { path }),
   sunTimes: () => invoke<SunTimes>("sun_times"),
 
-  getScreenTime: (day?: string) => invoke<ScreenTimeDay>("get_screen_time", { day: day ?? null }),
   setRadio: (kind: "wifi" | "bluetooth", on: boolean) => invoke<void>("set_radio", { kind, on }),
   setHotspot: (on: boolean) => invoke<void>("set_hotspot", { on }),
   keyboardLayouts: () => invoke<KeyboardLayoutEntry[]>("keyboard_layouts"),
@@ -175,13 +137,6 @@ export const ipc = {
   /** Restart / shutdown must be confirmed in the UI first. */
   openWinxItem: (id: string) => invoke<void>("open_winx_item", { id }),
   powerAction: (action: "lock" | "sleep" | "restart" | "shutdown") => invoke<void>("power_action", { action }),
-
-  getProviders: () => invoke<ProviderResult[]>("get_providers"),
-  refreshProvider: (id: ProviderId) => invoke<ProviderResult>("refresh_provider", { id }),
-  setSecret: (name: string, value: string) => invoke<string[]>("set_secret", { name, value }),
-  getSecretNames: () => invoke<string[]>("get_secret_names"),
-  accountStatus: (provider: AccountStatus["provider"]) => invoke<AccountStatus>("account_status", { provider }),
-  accountLogin: (provider: AccountStatus["provider"]) => invoke<void>("account_login", { provider }),
 
   getLayout: () => invoke<LayoutItem[] | null>("get_layout"),
   saveLayout: (layout: LayoutItem[]) => invoke<void>("save_layout", { layout }),
@@ -194,10 +149,6 @@ export const ipc = {
   clearDoneTodos: (list: string) => invoke<Todo[]>("clear_done_todos", { list }),
   usbDrives: () => invoke<UsbDrive[]>("usb_drives"),
   usbEject: (id: string) => invoke<void>("usb_eject", { id }),
-  /** Raw bytes over IPC (no JSON number array); returns the stored file name. */
-  mediaFrameSave: (bytes: Uint8Array, ext: string, replace: string | null) =>
-    invoke<string>("media_frame_save", bytes, { headers: { "x-ext": ext, "x-replace": replace ?? "" } }),
-  mediaFrameDelete: (name: string) => invoke<void>("media_frame_delete", { name }),
 
   /** Rejects with "location" when Windows hides SSIDs from desktop apps (location privacy). */
   wifiNetworks: (rescan: boolean) => invoke<WifiNetwork[]>("wifi_networks", { rescan }),
@@ -213,26 +164,9 @@ export const ipc = {
   appWindowCommand: (hwnd: number, action: "minimize" | "maximize") => invoke<void>("app_window_command", { hwnd, action }),
   /** CSS-px rects of the preview boxes; [] removes every live thumbnail. */
   setLiveThumbnails: (items: [number, [number, number, number, number]][]) => invoke<void>("set_live_thumbnails", { items, cssWidth: window.innerWidth }),
-  hungApps: () => invoke<HungApp[]>("hung_apps"),
-  /** Confirmed in the UI first. */
-  endHungApp: (pid: number) => invoke<void>("end_hung_app", { pid }),
-  launchAppAdmin: (path: string) => invoke<void>("launch_app_admin", { path }),
-  uninstallApp: (path: string, name: string) => invoke<"started" | "removed" | "settings">("uninstall_app", { path, name }),
-  appRecentFiles: (exe: string) => invoke<RecentItem[]>("app_recent_files", { exe }),
-  browserProfiles: (path: string) => invoke<BrowserProfile[]>("browser_profiles", { path }),
-  /** `profile` null: a new profile, to sign in with another account. */
-  launchBrowserProfile: (path: string, profile: string | null) => invoke<void>("launch_browser_profile", { path, profile }),
-  shelfList: () => invoke<ShelfItem[]>("shelf_list"),
-  shelfAdd: (paths: string[]) => invoke<ShelfItem[]>("shelf_add", { paths }),
-  /** null clears the shelf (files are never touched). */
-  shelfRemove: (path: string | null) => invoke<ShelfItem[]>("shelf_remove", { path }),
-  shelfOpen: (path: string) => invoke<void>("shelf_open", { path }),
-  shelfCopy: (path: string | null) => invoke<void>("shelf_copy", { path }),
-  /** Written to the recipes folder under %APPDATA%/lucent and shown in Explorer; returns the path. */
+  /** Written to the recipes folder under %APPDATA%/lucent-safe and shown in Explorer; returns the path. */
   exportRecipe: (name: string, recipe: object) => invoke<string>("export_recipe", { name, recipe }),
-  /** Takes a diagnostic snapshot, then opens Settings on the bug report page. */
-  openBugReport: () => invoke<void>("open_bug_report"),
-  /** Redacted system + Lucent state (the hotkey's snapshot when it is fresh). */
+  /** Redacted system + Lucent state. */
   bugReportSnapshot: () => invoke<Record<string, unknown>>("bug_report_snapshot"),
   /** Written to Downloads (redacted again) and shown in Explorer; returns the path. */
   saveBugReport: (report: string) => invoke<string>("save_bug_report", { report }),
@@ -252,19 +186,14 @@ export interface AppEvents {
   "dock:autohide": boolean;
   /** An extra dock (window label) auto-hidden or revealed. */
   "dock:autohide-extra": [string, boolean];
-  /** Backend watchdog: a hold (flyout, preview, drag) outlived the pointer, the buttons and focus in the dock with
-   *  this label, which then closes what it has open. */
+  /** Backend watchdog: a hold (flyout, preview, drag) outlived the pointer, the buttons and focus. */
   "dock:release-holds": string;
   "layout:changed": { source: string; layout: LayoutItem[] };
-  "provider:update": ProviderResult;
+  "calendar:changed": unknown;
   "telemetry:sample": TelemetrySample;
   /** `coverKept`: the cover did not change and was left out (`thumbnail` is null); keep the current one. */
   "media:state": MediaState & { coverKept?: boolean };
-  "clipboard:changed": ClipItem[];
   "audio:state": AudioState;
-  "account:connected": AccountStatus;
-  "glass:frame": number;
-  "glass:panel": number;
   "apps:foreground": number;
   /** A volume arrived or was removed (USB widget re-lists). */
   "usb:changed": null;
@@ -274,19 +203,15 @@ export interface AppEvents {
   "apps-index-updated": number;
   "toast:push": ToastSpec;
   "settings:navigate": string;
-  "automation:test": { rule: "preMeetingPause" | "aiLimitWarning" | "revenueMilestone" | "renewalReminder" };
-  "automation:test-result": { rule: string; ok: boolean; message: string };
-  "automation:reset": null;
   /** The floating music player stopped moving: its outer rect, screen physical px (the dock checks for a drop). */
   "miniplayer:dropped": { x: number; y: number; width: number; height: number };
   /** The dock took the floating player back (it was dropped on the bar). */
   "miniplayer:attach": null;
   /** The music tile was pulled out of the bar: detach it into the floating player. */
   "miniplayer:detach": null;
-  /** A lone Windows key press (backend `win_key`): the Lucent menu (`winKeyMenu`) toggles, or the Search widget opens. */
-  "winkey:press": number;
   /** Alt+Space (`searchHotkey`): the dock with this label, on the cursor's screen, opens its search. */
   "search:summon": string;
+  "wallpaper:changed": null;
 }
 
 export function on<K extends keyof AppEvents>(event: K, handler: (payload: AppEvents[K]) => void): Promise<UnlistenFn> {
@@ -316,25 +241,3 @@ export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return JSON.stringify(err);
 }
-
-/** Dock parts that want the lone Windows key (Start button, Search widget): the hook stays installed while at
- * least one of them holds it, and Start opens as usual once none does. */
-let winKeyUsers = 0;
-let winKeyAnswer: (() => void) | null = null;
-export function acquireWinKey(): () => void {
-  if (winKeyUsers++ === 0) {
-    void ipc.setWinKeySearch(true).catch(() => undefined);
-    // Every press is answered: a page that stopped answering (crashed, hung) gets Start handed back to Windows.
-    winKeyAnswer = subscribe("winkey:press", (press) => void ipc.winKeyAck(press).catch(() => undefined));
-  }
-  return () => {
-    if (--winKeyUsers > 0) return;
-    void ipc.setWinKeySearch(false).catch(() => undefined);
-    winKeyAnswer?.();
-    winKeyAnswer = null;
-  };
-}
-
-/** « Run as administrator » applies to desktop apps: not to internet shortcuts, web apps or Store apps. */
-export const canElevate = (path: string, exe?: string | null) =>
-  !/\.url$/i.test(path) && !(/^shell:/i.test(path) && /_crx_|!/.test(path)) && !/\\WindowsApps\\/i.test(exe ?? "");

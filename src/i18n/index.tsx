@@ -34,7 +34,7 @@ export function getLang(): Lang {
 }
 
 export function localeOf(lang: Lang): string {
-  return LANGUAGES.find((l) => l.id === lang)?.locale ?? "fr-FR";
+  return LANGUAGES.find((l) => l.id === lang)?.locale ?? "en-US";
 }
 
 /** BCP 47 locale of the active language, for `Intl` and `toLocale*String`. */

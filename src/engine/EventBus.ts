@@ -1,25 +1,16 @@
 // Typed in-window publish/subscribe bus for cross-widget communication.
 // Cross-*window* traffic goes through Tauri events (lib/ipc.ts); the DataHub bridges those
-// onto this bus so widgets and the AutomationEngine only ever deal with one API.
+// onto this bus so widgets only ever deal with one API.
 
 import type {
-  AiUsageData,
-  CalendarTick,
   DockPosition,
   MediaState,
-  ProviderId,
-  ProviderResult,
-  RevenueData,
   TelemetrySample,
   ToastSpec,
 } from "../types/lucent";
 
 export interface BusEvents {
-  "calendar:tick": CalendarTick;
   "media:state": MediaState;
-  "ai:usage": { providerId: ProviderId; data: AiUsageData; status: ProviderResult["status"] };
-  "revenue:update": { providerId: ProviderId; data: RevenueData; status: ProviderResult["status"] };
-  "provider:update": ProviderResult;
   "telemetry:sample": TelemetrySample;
   "dock:position-changed": DockPosition;
   "toast:show": ToastSpec;

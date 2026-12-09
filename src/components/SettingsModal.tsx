@@ -1,27 +1,19 @@
 // Settings: a floating frosted sidebar (search + grouped navigation) next to a dark bento canvas.
-// Appearance (themes, Clair ↔ Givré, radius / refraction dials), dock & taskbar, widgets (weather,
-// prayer times, clocks), accounts / API keys (DPAPI-encrypted), calendar feeds, integrations,
-// automations and advanced. With « Ambiance Musique » on, the window takes the playing cover's
+// Appearance (themes, Clair ↔ Givré, radius / refraction dials), dock & taskbar, local widgets,
+// modules and safety controls. With « Ambiance Musique » on, the window takes the playing cover's
 // colours like the dock does.
 
 import {
-  AlertTriangle,
   ArrowDown,
   Bug,
   ClipboardCopy,
   ArrowUp,
-  CalendarDays,
   Check,
-  CheckCircle2,
-  Coffee,
-  KeyRound,
   LayoutGrid,
-  LogIn,
   Lock,
   Minus,
   Monitor,
   Palette,
-  Plug,
   Plus,
   Power,
   Puzzle,
@@ -32,34 +24,28 @@ import {
   Download,
   Upload,
   X,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import { availableMonitors, primaryMonitor } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { BrandGlyph } from "./ui";
 import { AppIcon } from "./AppIcon";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
-import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { MotionPresets, TintDrop } from "./SetupWizard";
 import { LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { TRANSLATIONS } from "../i18n/translations";
 import { smartFilter } from "../lib/smartSearch";
 import { CATEGORIES, WIDGETS, categoryLabel, getWidget, newInstance, sanitizeLayout, searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
 import { STARTER_RECIPES, applyRecipeSettings, parseRecipe, recipeFrom, type Recipe } from "../lib/recipes";
-import { AI_PROVIDERS, useHub } from "../engine/DataHub";
-import { appIconUrl, DEFAULT_FROST_LEVEL, GLASS_STYLE_ORDER, GLASS_STYLES, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, activeGlassStyle } from "../engine/ThemeEngine";
+import { appIconUrl, DEFAULT_FROST_LEVEL, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER } from "../engine/ThemeEngine";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { clamp, formatPercent } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
 import { useAmbientColors } from "../lib/useAmbient";
 import { APP_VOLUME_STEPS, moveId, orderApps } from "../lib/dockApps";
-import { CitySearch } from "../widgets/WeatherWidget";
-import { PRAYER_METHODS, PrayerAlertControls, PrayerPlacePicker } from "../widgets/PrayerTimesWidget";
-import type { AccountStatus, AppEntry, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/lucent";
+import type { AppEntry, Capability, Language, Settings, TaskbarMode } from "../types/lucent";
 
-type Tab = "general" | "appearance" | "widgets" | "modules" | "calendar" | "accounts" | "integrations" | "automations" | "advanced" | "report";
+type Tab = "general" | "appearance" | "widgets" | "modules" | "advanced" | "report";
 
 const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: TranslationKey; icon: LucideIcon }> }> = [
   { group: "settings.group.general", items: [{ id: "general", label: "settings.tab.general", icon: Settings2 }] },
@@ -69,20 +55,11 @@ const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: Transla
     items: [
       { id: "widgets", label: "settings.tab.widgets", icon: LayoutGrid },
       { id: "modules", label: "settings.tab.modules", icon: Puzzle },
-      { id: "calendar", label: "settings.tab.calendar", icon: CalendarDays },
-    ],
-  },
-  {
-    group: "settings.group.integrations",
-    items: [
-      { id: "accounts", label: "settings.tab.accounts", icon: KeyRound },
-      { id: "integrations", label: "settings.tab.integrations", icon: Plug },
     ],
   },
   {
     group: "settings.group.system",
     items: [
-      { id: "automations", label: "settings.tab.automations", icon: Zap },
       { id: "advanced", label: "settings.tab.advanced", icon: SlidersHorizontal },
       { id: "report", label: "report.title", icon: Bug },
     ],
@@ -103,14 +80,10 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.animSpeed", hint: "settings.animSpeedHint" },
   { tab: "general", label: "settings.launchAtLogin" },
   { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
-  { tab: "general", label: "settings.winKeyMenu", hint: "settings.winKeyMenuHint" },
-  { tab: "general", label: "settings.winKeySearch", hint: "settings.winKeySearchHint" },
   { tab: "general", label: "settings.searchHotkey", hint: "settings.searchHotkeyHint" },
   { tab: "widgets", label: "settings.addWidgets", hint: "settings.addWidgetsDesc" },
   { tab: "general", label: "settings.language" },
   { tab: "general", label: "settings.timeFormat", hint: "settings.timeFormatHint" },
-  { tab: "general", label: "settings.supportLabel", hint: "settings.supportHint" },
-  { tab: "appearance", label: "settings.glassStyle" },
   { tab: "appearance", label: "settings.surface" },
   { tab: "appearance", label: "settings.frost" },
   { tab: "appearance", label: "settings.radius" },
@@ -120,7 +93,6 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "appearance", label: "settings.dockHeight" },
   { tab: "appearance", label: "settings.glassTint", hint: "settings.glassTintHint" },
   { tab: "appearance", label: "settings.accent" },
-  { tab: "widgets", label: "settings.units" },
   { tab: "widgets", label: "settings.appsScope", hint: "settings.appsScopeHint" },
   { tab: "widgets", label: "settings.appsMax", hint: "settings.appsMaxHint" },
   { tab: "widgets", label: "settings.appVolumeStep", hint: "settings.appVolumeStepHint" },
@@ -128,33 +100,9 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "modules", label: "recipes.title", hint: "recipes.desc" },
   { tab: "modules", label: "modules.title", hint: "modules.desc" },
   { tab: "widgets", label: "settings.pomodoroMinutes" },
-  { tab: "accounts", label: "settings.localCli", hint: "settings.localCliHint" },
-  { tab: "integrations", label: "settings.leetcodeUser" },
-  { tab: "integrations", label: "settings.githubUser", hint: "settings.githubUserHint" },
-  { tab: "integrations", label: "settings.xHandle" },
-  { tab: "integrations", label: "settings.youtubeChannel", hint: "settings.youtubeChannelHint" },
-  { tab: "integrations", label: "settings.instagramId", hint: "settings.instagramIdHint" },
-  { tab: "integrations", label: "settings.tiktokHandle", hint: "settings.tiktokHandleHint" },
-  { tab: "integrations", label: "settings.gmailAddress", hint: "settings.gmailAddressHint" },
-  { tab: "integrations", label: "settings.endpointUrl" },
-  { tab: "integrations", label: "settings.jsonPath" },
-  { tab: "integrations", label: "settings.revenueGoal", hint: "settings.revenueGoalHint" },
-  { tab: "integrations", label: "settings.deepseekBudget", hint: "settings.deepseekBudgetHint" },
-  { tab: "integrations", label: "settings.grokBudget" },
-  { tab: "automations", label: "settings.minutesBefore" },
-  { tab: "automations", label: "settings.threshold" },
-  { tab: "automations", label: "settings.critical" },
-  { tab: "automations", label: "settings.horizon" },
-  { tab: "automations", label: "settings.milestones", hint: "settings.milestonesHint" },
-  { tab: "automations", label: "settings.lookAhead" },
-  { tab: "automations", label: "settings.keywords" },
-  { tab: "automations", label: "settings.resetHistory", hint: "settings.resetHistoryHint" },
   { tab: "advanced", label: "settings.setupGuide", hint: "settings.setupGuideHint" },
-  { tab: "advanced", label: "settings.simulation", hint: "settings.simulationHint" },
   { tab: "advanced", label: "settings.dnd", hint: "settings.dndHint" },
-  { tab: "advanced", label: "settings.pollMinutes" },
   { tab: "advanced", label: "settings.storage", hint: "settings.storageHint" },
-  { tab: "advanced", label: "settings.glassCapture", hint: "settings.glassCaptureHint" },
   { tab: "advanced", label: "settings.restoreNow", hint: "settings.restoreNowHint" },
   { tab: "advanced", label: "settings.restoreQuit" },
   { tab: "general", label: "report.title", hint: "report.rowHint" },
@@ -192,8 +140,6 @@ function Section(props: { title: string; description?: string; children: ReactNo
 function Bento({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-2 gap-3">{children}</div>;
 }
-
-const SUPPORT_URL = "https://ko-fi.com/ayoubyone";
 
 function Row(props: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -496,14 +442,9 @@ function GeneralTab({ s }: { s: Settings }) {
         </Row>
         {!(s.fullWidth && (s.position === "bottom" || s.position === "top")) && <DockOffset value={s.dockOffset ?? 10} />}
         <Row label={t("settings.allMonitors")} hint={t("settings.allMonitorsHint")}>
-          <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? true} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
+          <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? false} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
         </Row>
-        {!(s.dockAllMonitors ?? true) && <ScreenPicker s={s} />}
-        {(s.dockAllMonitors ?? true) && (
-          <Row label={t("settings.glassAllMonitors")} hint={t("settings.glassAllMonitorsHint")}>
-            <Toggle label={t("settings.glassAllMonitors")} checked={s.glassAllMonitors ?? false} onChange={(v) => update((x) => ({ ...x, glassAllMonitors: v }))} />
-          </Row>
-        )}
+        {!(s.dockAllMonitors ?? false) && <ScreenPicker s={s} />}
         <Row label={t("settings.desktopOnly")} hint={t("settings.desktopOnlyHint")}>
           <Toggle label={t("settings.desktopOnly")} checked={s.desktopOnly ?? false} onChange={(v) => update((x) => ({ ...x, desktopOnly: v }))} />
         </Row>
@@ -516,12 +457,12 @@ function GeneralTab({ s }: { s: Settings }) {
           </Row>
         )}
         <Row label={t("settings.macosWindowAnimation")} hint={t("settings.macosWindowAnimationHint")}>
-          <Toggle label={t("settings.macosWindowAnimation")} checked={s.macosWindowAnimation} onChange={(v) => update((x) => ({ ...x, macosWindowAnimation: v }))} />
+          <Toggle label={t("settings.macosWindowAnimation")} checked={s.windowAnimationEnabled} onChange={(v) => update((x) => ({ ...x, windowAnimationEnabled: v }))} />
         </Row>
         <div className="pb-2.5">
           <MotionPresets s={s} withNone />
         </div>
-        {s.macosWindowAnimation && s.windowAnimationStyle !== "none" && (
+        {s.windowAnimationEnabled && s.windowAnimationStyle !== "none" && (
           <Row label={t("settings.animSpeed")} hint={t("settings.animSpeedHint")}>
             <div className="flex items-center gap-2">
               <Segmented
@@ -529,9 +470,6 @@ function GeneralTab({ s }: { s: Settings }) {
                 options={(["fast", "normal", "smooth"] as const).map((v) => ({ value: v, label: t(`anim.speed.${v}`) }))}
                 onChange={(v) => update((x) => ({ ...x, windowAnimationSpeed: v }))}
               />
-              <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-3 py-1 text-[12px] font-semibold" onClick={() => void ipc.previewWindowAnimation().catch(() => undefined)}>
-                {t("anim.preview")}
-              </button>
             </div>
           </Row>
         )}
@@ -540,12 +478,6 @@ function GeneralTab({ s }: { s: Settings }) {
         </Row>
         <Row label={t("settings.ecoMode")} hint={t("settings.ecoModeHint")}>
           <Toggle label={t("settings.ecoMode")} checked={s.ecoMode} onChange={(v) => update((x) => ({ ...x, ecoMode: v }))} />
-        </Row>
-        <Row label={t("settings.winKeyMenu")} hint={t("settings.winKeyMenuHint")}>
-          <Toggle label={t("settings.winKeyMenu")} checked={s.winKeyMenu === true} onChange={(v) => update((x) => ({ ...x, winKeyMenu: v, winKeySearch: v ? false : x.winKeySearch }))} />
-        </Row>
-        <Row label={t("settings.winKeySearch")} hint={t("settings.winKeySearchHint")}>
-          <Toggle label={t("settings.winKeySearch")} checked={s.winKeySearch === true} onChange={(v) => update((x) => ({ ...x, winKeySearch: v, winKeyMenu: v ? false : x.winKeyMenu }))} />
         </Row>
         <SearchHotkeyRow on={s.searchHotkey === true} />
       </Section>
@@ -587,12 +519,7 @@ function GeneralTab({ s }: { s: Settings }) {
           <p className="m-0 text-[11px] lb-muted">{t("settings.timeFormatHint")}</p>
         </div>
       </Section>
-      <Section title={t("settings.support")}>
-        <Row label={t("settings.supportLabel")} hint={t("settings.supportHint")}>
-          <button className="lgs-violet lb-focus flex items-center gap-1 rounded-full border-none px-3 py-1 text-[12px] font-semibold" onClick={() => void ipc.openTarget(SUPPORT_URL)}>
-            <Coffee size={12} /> Ko-fi
-          </button>
-        </Row>
+      <Section title={t("report.title")}>
         <Row label={t("report.title")} hint={t("report.rowHint")}>
           <button className="lgs-btn lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void broadcast("settings:navigate", "report")}>
             <Bug size={12} /> {t("report.open")}
@@ -604,42 +531,15 @@ function GeneralTab({ s }: { s: Settings }) {
 }
 
 function AppearanceTab({ s }: { s: Settings }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const glassTheme = THEMES[s.theme]?.usesGlassShader ?? false;
   const frostLevel = Math.round((s.glassFrostLevel ?? DEFAULT_FROST_LEVEL) * 100);
   const frostKey = frostLevel < 34 ? "frost.clear" : frostLevel < 67 ? "frost.balanced" : "frost.frosted";
   const frostName = t(frostKey);
-  const activeStyle = activeGlassStyle(s);
   return (
     <Bento>
-      <Section title={t("settings.glassStyle")} description={t("settings.glassStyleHint")}>
-        <div className="flex flex-wrap gap-2 py-1" role="radiogroup" aria-label={t("settings.glassStyle")}>
-          {GLASS_STYLE_ORDER.map((id) => {
-            const style = GLASS_STYLES[id];
-            const active = activeStyle === id;
-            return (
-              <button
-                key={id}
-                role="radio"
-                aria-checked={active}
-                data-testid={`glass-style-${id}`}
-                className="lb-focus flex items-center gap-2 rounded-full border-none py-1 ps-1 pe-3 text-[12px]"
-                style={{
-                  background: active ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "color-mix(in oklch, var(--lb-text) 6%, transparent)",
-                  boxShadow: active ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px color-mix(in oklch, var(--lb-text) 10%, transparent)",
-                  color: "var(--lb-text)",
-                  fontWeight: active ? 650 : 500,
-                }}
-                onClick={() => update((x) => ({ ...x, ...style }))}
-              >
-                <TintDrop colors={GLASS_TINTS[style.glassTint]} size={22} />
-                {t(`style.${id}`)}
-              </button>
-            );
-          })}
-        </div>
-      </Section>
-      <Section title={t("settings.glassCard")} description={t(`theme.${s.theme}.desc`)}>
+      <Section title={t("settings.glassCard")} description={i18n.td(`theme.${s.theme}.desc`, "Translucent dock surface without screen capture.")}>
         <div className="flex flex-wrap items-start gap-2 py-2" role="radiogroup" aria-label={t("settings.surface")}>
           {THEME_ORDER.map((id) => {
             const tokens = THEMES[id];
@@ -661,7 +561,7 @@ function AppearanceTab({ s }: { s: Settings }) {
                   }}
                 />
                 <span className="line-clamp-2 w-full text-center text-[11px] leading-tight" style={{ fontWeight: active ? 650 : 450, color: active ? "var(--lb-text)" : "var(--lb-muted)" }}>
-                  {t(`theme.${id}.name`)}
+                  {i18n.td(`theme.${id}.name`, id === "frosted" ? "Frosted" : id)}
                 </span>
               </button>
             );
@@ -813,12 +713,7 @@ function AppOrderSection({ s }: { s: Settings }) {
 
 function WidgetsTab({ s }: { s: Settings }) {
   const { t } = useI18n();
-  const p = s.providers;
-  const [weatherSearch, setWeatherSearch] = useState(false);
-  const [prayerSearch, setPrayerSearch] = useState(false);
   const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : fallback);
-  const prayerPlace = s.prayer.source === "mawaqit" ? s.prayer.mosqueName || s.prayer.mosqueSlug : s.prayer.city;
-  const methodLabel = PRAYER_METHODS.find((m) => m.id === s.prayer.method)?.label ?? String(s.prayer.method);
   return (
     <Bento>
       <Section
@@ -856,41 +751,6 @@ function WidgetsTab({ s }: { s: Settings }) {
         </Row>
       </Section>
       <AppOrderSection s={s} />
-      <Section
-        span={1}
-        title={t("settings.weather")}
-        description={t("settings.weatherDesc")}
-        aside={
-          <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold" style={{ color: "var(--set-accent)" }} onClick={() => setWeatherSearch((v) => !v)}>
-            {weatherSearch ? t("common.done") : t("weather.change")}
-          </button>
-        }
-      >
-        {weatherSearch ? (
-          <CitySearch onDone={() => setWeatherSearch(false)} />
-        ) : (
-          <>
-            <Row label={p.weatherCity || "–"} hint={`${p.weatherLatitude.toFixed(2)}, ${p.weatherLongitude.toFixed(2)}`}>
-              <span />
-            </Row>
-            <Row label={t("settings.units")}>
-              <Segmented value={p.weatherFahrenheit ? "f" : "c"} options={[{ value: "c", label: "°C" }, { value: "f", label: "°F" }]} onChange={(v) => update((x) => ({ ...x, providers: { ...x.providers, weatherFahrenheit: v === "f" } }))} />
-            </Row>
-          </>
-        )}
-      </Section>
-      <Section
-        span={1}
-        title={t("prayer.name")}
-        description={prayerPlace ? `${prayerPlace}${s.prayer.source === "city" ? ` · ${methodLabel}` : " · Mawaqit"}` : t("prayer.setup")}
-        aside={
-          <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold" style={{ color: "var(--set-accent)" }} onClick={() => setPrayerSearch((v) => !v)}>
-            {prayerSearch ? t("common.done") : t("weather.change")}
-          </button>
-        }
-      >
-        {prayerSearch ? <PrayerPlacePicker prefs={s.prayer} onDone={() => setPrayerSearch(false)} /> : <div className="pt-1"><PrayerAlertControls prefs={s.prayer} /></div>}
-      </Section>
       <Section title={t("settings.worldClocks")} description={t("settings.worldClocksDesc")}>
         {s.worldClocks.map((c, i) => (
           <Row key={i} label={t("settings.clockN", { n: i + 1 })}>
@@ -909,70 +769,7 @@ function WidgetsTab({ s }: { s: Settings }) {
   );
 }
 
-interface SecretField {
-  name: string;
-  label: TranslationKey;
-  hint?: string;
-}
-
-interface AccountSpec {
-  id: ProviderId;
-  name: string;
-  fields: SecretField[];
-  note?: TranslationKey;
-  /** One-click sign-in through the provider's official CLI. */
-  signIn?: AccountStatus["provider"];
-}
-
-const AI_ACCOUNTS: AccountSpec[] = [
-  {
-    id: "claude",
-    name: "Claude",
-    fields: [
-      { name: "claude_session_key", label: "account.claude.session", hint: "sk-ant-sid…" },
-      { name: "claude_oauth_token", label: "account.claude.oauth" },
-    ],
-    note: "account.claude.note",
-    signIn: "claude",
-  },
-  {
-    id: "chatgpt",
-    name: "ChatGPT",
-    fields: [
-      { name: "chatgpt_access_token", label: "account.chatgpt.token" },
-      { name: "chatgpt_account_id", label: "account.chatgpt.account" },
-    ],
-    note: "account.chatgpt.note",
-    signIn: "chatgpt",
-  },
-  {
-    id: "gemini",
-    name: "Gemini",
-    fields: [
-      { name: "gemini_oauth_token", label: "account.gemini.token" },
-      { name: "gemini_project_id", label: "account.gemini.project" },
-    ],
-    signIn: "gemini",
-  },
-  { id: "grok", name: "Grok (xAI)", fields: [{ name: "xai_management_key", label: "account.grok.key" }, { name: "xai_team_id", label: "account.grok.team" }] },
-  { id: "deepseek", name: "DeepSeek", fields: [{ name: "deepseek_api_key", label: "account.apiKey" }] },
-  { id: "glm", name: "GLM (Z.ai)", fields: [{ name: "glm_api_key", label: "account.glm.key" }] },
-];
-
-const OTHER_ACCOUNTS: AccountSpec[] = [
-  { id: "stripe", name: "Stripe", fields: [{ name: "stripe_api_key", label: "account.stripe.key", hint: "rk_live_…" }] },
-  { id: "polar", name: "Polar", fields: [{ name: "polar_access_token", label: "account.polar.token" }] },
-  { id: "dodo", name: "Dodo Payments", fields: [{ name: "dodo_api_key", label: "account.apiKey" }] },
-  { id: "datafast", name: "DataFast", fields: [{ name: "datafast_api_key", label: "account.datafast.key", hint: "df_…" }] },
-  { id: "gmail", name: "Gmail", fields: [{ name: "gmail_oauth_token", label: "account.gmail.oauth" }, { name: "gmail_app_password", label: "account.gmail.appPassword" }] },
-  { id: "x", name: "X", fields: [{ name: "x_bearer_token", label: "account.x.token" }] },
-  { id: "youtube", name: "YouTube", fields: [{ name: "youtube_api_key", label: "account.youtube.key" }] },
-  { id: "instagram", name: "Instagram", fields: [{ name: "instagram_access_token", label: "account.instagram.token" }] },
-  { id: "github", name: "GitHub", fields: [{ name: "github_token", label: "account.github.token" }] },
-];
-
 const CAPABILITY_LABEL: Record<Capability, TranslationKey> = {
-  "clipboard:read": "cap.clipboard",
   "system:audio": "cap.audio",
   "system:display": "cap.display",
   "system:power": "cap.power",
@@ -981,8 +778,6 @@ const CAPABILITY_LABEL: Record<Capability, TranslationKey> = {
   "system:devices": "cap.devices",
   "fs:read": "cap.files",
   "fs:appdata": "cap.localData",
-  "network:fetch": "cap.internet",
-  "account:token": "cap.account",
 };
 
 /** A recipe's dock in miniature: one bar per widget, sized by its span (the apps strip in the accent). */
@@ -1010,6 +805,10 @@ function ModulesTab({ s }: { s: Settings }) {
   const recipeName = (r: Recipe & { id?: string }) => (r.id ? i18n.td(`recipes.${r.id}.name`, r.name) : r.name || t("recipes.untitled"));
 
   const importFile = async (file: File) => {
+    if (file.size > 256 * 1024) {
+      setNote({ text: i18n.td("recipes.error.size", "Recipe file is too large (max 256 KB)"), error: true });
+      return;
+    }
     try {
       setPending(parseRecipe(await file.text(), (id) => getWidget(id)?.sizes));
       setNote(null);
@@ -1155,451 +954,9 @@ function ModulesTab({ s }: { s: Settings }) {
   );
 }
 
-function SecretInput({ field, isSet, onSaved }: { field: SecretField; isSet: boolean; onSaved: (names: string[]) => void }) {
-  const { t } = useI18n();
-  const [value, setValue] = useState("");
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [error, setError] = useState<string | null>(null);
-  const save = async (v: string) => {
-    setStatus("saving");
-    try {
-      onSaved(await ipc.setSecret(field.name, v));
-      setValue("");
-      setStatus("saved");
-      window.setTimeout(() => setStatus("idle"), 1500);
-    } catch (err) {
-      setError(errorMessage(err));
-      setStatus("error");
-    }
-  };
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <span className="w-[230px] shrink-0 truncate text-[12px] lb-muted" title={t(field.label)}>{t(field.label)}</span>
-        <input
-          type="password"
-          value={value}
-          placeholder={isSet ? t("settings.secret.stored") : field.hint ?? t("settings.secret.paste")}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && value && void save(value)}
-          className="lb-focus min-w-0 flex-1 rounded-lg border-none px-2.5 py-1.5 text-[12px] outline-none"
-          style={{ background: "var(--lb-track)" }}
-        />
-        <button
-          className="lgs-primary lb-focus rounded-lg border-none px-2.5 py-1.5 text-[12px] font-semibold"
-          style={{ opacity: value ? 1 : 0.5 }}
-          disabled={!value || status === "saving"}
-          onClick={() => void save(value)}
-        >
-          {status === "saved" ? <Check size={13} /> : t("common.save")}
-        </button>
-        {isSet && (
-          <button className="lb-icon-btn h-7 w-7" title={t("common.remove")} onClick={() => void save("")}>
-            <X size={13} />
-          </button>
-        )}
-      </div>
-      {status === "error" && <div className="text-[11px]" style={{ color: "var(--lb-red)" }}>{error}</div>}
-    </div>
-  );
-}
-
-function ProviderBadge({ id }: { id: ProviderId }) {
-  const { t } = useI18n();
-  const result = useHub((s) => s.providers[id]);
-  const [busy, setBusy] = useState(false);
-  const status = result?.status ?? "loading";
-  const color = status === "ok" ? "var(--lb-green)" : status === "error" ? "var(--lb-amber)" : status === "simulated" ? "var(--lb-purple)" : "var(--lb-faint)";
-  const label = status === "loading" ? "…" : t(`settings.status.${status}`);
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="flex items-center gap-1 text-[11px]" style={{ color }} title={result?.error ?? undefined}>
-        {status === "ok" ? <CheckCircle2 size={12} /> : status === "error" ? <AlertTriangle size={12} /> : null}
-        {label}
-      </span>
-      <button
-        className="lb-icon-btn h-6 w-6"
-        title={t("settings.refreshNow")}
-        onClick={() => {
-          setBusy(true);
-          void ipc.refreshProvider(id).finally(() => setBusy(false));
-        }}
-      >
-        <RefreshCw size={11} className={busy ? "animate-spin" : ""} />
-      </button>
-    </div>
-  );
-}
-
-const SIGN_IN_LABEL: Record<AccountStatus["provider"], TranslationKey> = {
-  claude: "account.signIn.claude",
-  chatgpt: "account.signIn.chatgpt",
-  gemini: "account.signIn.gemini",
-};
-
-/** « Se connecter avec … »: opens the official CLI sign-in, then shows « Connecté » once the
- *  credentials it writes are picked up (`account:connected`). */
-function SignIn({ provider, names }: { provider: AccountStatus["provider"]; names: string[] }) {
-  const { t } = useI18n();
-  const [status, setStatus] = useState<AccountStatus | null>(null);
-  const [waiting, setWaiting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const settings = useSettings();
-  const useCli = settings?.providers.useLocalCliCredentials;
-  const providerStatus = useHub((s) => s.providers[provider]?.status);
-
-  useEffect(() => {
-    let alive = true;
-    void ipc.accountStatus(provider).then((st) => alive && setStatus(st)).catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [provider, names, useCli, providerStatus]);
-
-  useEffect(
-    () =>
-      subscribe("account:connected", (st) => {
-        if (st.provider !== provider) return;
-        setStatus(st);
-        setWaiting(false);
-      }),
-    [provider],
-  );
-
-  const signIn = () => {
-    setError(null);
-    setWaiting(true);
-    ipc.accountLogin(provider).catch((e) => {
-      setWaiting(false);
-      setError(errorMessage(e));
-    });
-  };
-
-  const connected = !!status?.connected;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          data-testid={`sign-in-${provider}`}
-          className={`${connected ? "lgs-btn" : "lgs-primary"} lb-focus flex items-center gap-1.5 rounded-lg border-none px-3 py-1.5 text-[12px] font-semibold`}
-          disabled={waiting}
-          onClick={signIn}
-        >
-          {waiting ? <RefreshCw size={13} className="animate-spin" /> : <LogIn size={13} />}
-          {t(SIGN_IN_LABEL[provider])}
-        </button>
-        {connected && (
-          <span data-testid={`connected-${provider}`} className="flex min-w-0 items-center gap-1 text-[12px] font-semibold" style={{ color: "var(--lb-green)" }}>
-            <CheckCircle2 size={13} className="shrink-0" />
-            <span className="truncate">
-              {t("account.connected")}
-              <span className="font-normal lb-faint">
-                {" · "}
-                {status?.detail ? `${status.detail} · ` : ""}
-                {status?.source === "manual" ? t("account.viaManual") : t("account.viaCli")}
-              </span>
-            </span>
-          </span>
-        )}
-      </div>
-      <div className="text-[11px] lb-faint">
-        {waiting ? t("account.waiting") : t("account.signInHint")}
-        {status && !status.cliInstalled && !connected ? ` ${t("account.viaNpx")}` : ""}
-      </div>
-      {error && <div className="text-[11px]" style={{ color: "var(--lb-red)" }}>{error}</div>}
-      <div className="mt-1 text-[11px] lb-muted">{t("account.manualFields")}</div>
-    </div>
-  );
-}
-
-function AccountCard({ spec, names, setNames }: { spec: AccountSpec; names: string[]; setNames: (n: string[]) => void }) {
-  const { t } = useI18n();
-  const error = useHub((s) => s.providers[spec.id]?.error);
-  const status = useHub((s) => s.providers[spec.id]?.status);
-  return (
-    <div className="flex flex-col gap-2 rounded-lg p-3" style={{ background: "var(--lb-card)" }}>
-      <div className="flex items-center gap-2">
-        <BrandGlyph id={spec.id} size={22} />
-        <span className="flex-1 font-semibold">{spec.name}</span>
-        <ProviderBadge id={spec.id} />
-      </div>
-      {spec.signIn && <SignIn provider={spec.signIn} names={names} />}
-      {spec.fields.map((f) => (
-        <SecretInput key={f.name} field={f} isSet={names.includes(f.name)} onSaved={setNames} />
-      ))}
-      {status === "error" && error && <div className="text-[11px]" style={{ color: "var(--lb-amber)" }}>{error}</div>}
-      {spec.note && <div className="text-[11px] lb-faint">{t(spec.note)}</div>}
-    </div>
-  );
-}
-
-function AccountsTab({ s }: { s: Settings }) {
-  const { t } = useI18n();
-  const [names, setNames] = useState<string[]>([]);
-  useEffect(() => void ipc.getSecretNames().then(setNames), []);
-  return (
-    <Bento>
-      <div className="flex items-center gap-2 rounded-[14px] px-3 py-2 text-[12px]" style={{ background: "rgba(48,209,88,0.12)", gridColumn: "1 / -1" }}>
-        <Lock size={14} className="shrink-0" style={{ color: "var(--lb-green)" }} />
-        {t("settings.keysNotice")}
-      </div>
-      <Section title={t("settings.aiLimits")}>
-        <Row label={t("settings.localCli")} hint={t("settings.localCliHint")}>
-          <Toggle label={t("settings.localCli")} checked={s.providers.useLocalCliCredentials} onChange={(v) => update((x) => ({ ...x, providers: { ...x.providers, useLocalCliCredentials: v } }))} />
-        </Row>
-        {AI_ACCOUNTS.map((a) => (
-          <AccountCard key={a.id} spec={a} names={names} setNames={setNames} />
-        ))}
-      </Section>
-      <Section title={t("settings.otherAccounts")}>
-        {OTHER_ACCOUNTS.map((a) => (
-          <AccountCard key={a.id} spec={a} names={names} setNames={setNames} />
-        ))}
-      </Section>
-    </Bento>
-  );
-}
-
-function CalendarTab() {
-  const { t } = useI18n();
-  const [names, setNames] = useState<string[]>([]);
-  const [value, setValue] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const result = useHub((s) => s.providers.calendar);
-  useEffect(() => void ipc.getSecretNames().then(setNames), []);
-  const configured = names.includes("ics_urls");
-  const save = async (v: string) => {
-    setError(null);
-    try {
-      setNames(await ipc.setSecret("ics_urls", v));
-      setValue("");
-      setSaved(true);
-      window.setTimeout(() => setSaved(false), 1500);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  };
-  const count = (result?.data as { events?: unknown[] } | null)?.events?.length ?? 0;
-  return (
-    <Bento>
-    <Section
-      title={t("settings.ics")}
-      description={t("settings.icsDesc")}
-    >
-      <textarea
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        placeholder={configured ? t("settings.icsStored") : "https://calendar.google.com/calendar/ical/…/basic.ics"}
-        className="lb-focus lb-thin-scroll h-28 w-full resize-none rounded-lg border-none p-3 text-[12px] outline-none"
-        style={{ background: "var(--lb-card)" }}
-      />
-      <div className="flex items-center gap-2">
-        <button className="lgs-primary lb-focus rounded-lg border-none px-3 py-1.5 text-[12px] font-semibold" disabled={!value.trim()} onClick={() => void save(value)}>
-          {saved ? t("common.saved") : t("settings.saveFeeds")}
-        </button>
-        {configured && (
-          <button className="lgs-btn lb-focus rounded-lg border-none px-3 py-1.5 text-[12px]" onClick={() => void save("")}>
-            {t("settings.removeFeeds")}
-          </button>
-        )}
-        <span className="ms-auto text-[12px] lb-muted">
-          {result?.status === "ok" && t("settings.upcomingEvents", { count })}
-          {result?.status === "simulated" && t("settings.simulationMode")}
-          {result?.status === "error" && <span style={{ color: "var(--lb-amber)" }}>{result.error}</span>}
-        </span>
-        <ProviderBadge id="calendar" />
-      </div>
-      {error && <div className="text-[11px]" style={{ color: "var(--lb-red)" }}>{error}</div>}
-    </Section>
-    </Bento>
-  );
-}
-
-function IntegrationsTab({ s }: { s: Settings }) {
-  const { t } = useI18n();
-  const p = s.providers;
-  const [names, setNames] = useState<string[]>([]);
-  useEffect(() => void ipc.getSecretNames().then(setNames), []);
-  const setP = (patch: Partial<Settings["providers"]>) => update((x) => ({ ...x, providers: { ...x.providers, ...patch } }));
-  const num = (v: string, fallback: number) => (Number.isFinite(Number(v)) && v.trim() !== "" ? Number(v) : fallback);
-  return (
-    <Bento>
-      <Section title={t("settings.handles")}>
-        <Row label={t("settings.leetcodeUser")}><CommitInput value={p.leetcodeUsername} onCommit={(v) => setP({ leetcodeUsername: v.trim() })} /></Row>
-        <Row label={t("settings.githubUser")} hint={t("settings.githubUserHint")}><CommitInput value={p.githubUsername} onCommit={(v) => setP({ githubUsername: v.trim() })} /></Row>
-        <Row label={t("settings.xHandle")}><CommitInput value={p.xUsername} placeholder="@handle" onCommit={(v) => setP({ xUsername: v.trim() })} /></Row>
-        <Row label={t("settings.youtubeChannel")} hint={t("settings.youtubeChannelHint")}><CommitInput value={p.youtubeChannelId} onCommit={(v) => setP({ youtubeChannelId: v.trim() })} /></Row>
-        <Row label={t("settings.instagramId")} hint={t("settings.instagramIdHint")}><CommitInput value={p.instagramUserId} onCommit={(v) => setP({ instagramUserId: v.trim() })} /></Row>
-        <Row label={t("settings.tiktokHandle")} hint={t("settings.tiktokHandleHint")}><CommitInput value={p.tiktokUsername ?? ""} placeholder="@handle" onCommit={(v) => setP({ tiktokUsername: v.trim() })} /></Row>
-        <Row label={t("settings.gmailAddress")} hint={t("settings.gmailAddressHint")}><CommitInput value={p.gmailAddress} onCommit={(v) => setP({ gmailAddress: v.trim() })} /></Row>
-      </Section>
-      <Section title={t("settings.apiCounter")} description={t("settings.apiCounterDesc")}>
-        <Row label={t("settings.endpointUrl")}><CommitInput width={280} value={p.apiCounterUrl} placeholder="https://api.example.com/stats" onCommit={(v) => setP({ apiCounterUrl: v.trim() })} /></Row>
-        <Row label={t("settings.jsonPath")}><CommitInput value={p.apiCounterJsonPath} placeholder="data.count" onCommit={(v) => setP({ apiCounterJsonPath: v.trim() })} /></Row>
-        <Row label={t("settings.label")}><CommitInput value={p.apiCounterLabel} onCommit={(v) => setP({ apiCounterLabel: v })} /></Row>
-        <div className="rounded-lg p-3" style={{ background: "var(--lb-card)" }}>
-          <SecretInput field={{ name: "api_counter_token", label: "settings.bearerToken" }} isSet={names.includes("api_counter_token")} onSaved={setNames} />
-        </div>
-      </Section>
-      <Section title={t("settings.goals")}>
-        <Row label={t("settings.revenueGoal")} hint={t("settings.revenueGoalHint")}><CommitInput type="number" width={110} value={p.revenueGoal} onCommit={(v) => setP({ revenueGoal: num(v, p.revenueGoal) })} /></Row>
-        <Row label={t("settings.deepseekBudget")} hint={t("settings.deepseekBudgetHint")}><CommitInput type="number" width={110} value={p.deepseekBudget} onCommit={(v) => setP({ deepseekBudget: num(v, p.deepseekBudget) })} /></Row>
-        <Row label={t("settings.grokBudget")}><CommitInput type="number" width={110} value={p.grokBudget} onCommit={(v) => setP({ grokBudget: num(v, p.grokBudget) })} /></Row>
-      </Section>
-    </Bento>
-  );
-}
-
-function TestButton({ rule }: { rule: keyof AutomationSettings }) {
-  const { t } = useI18n();
-  const [result, setResult] = useState<string | null>(null);
-  useEffect(
-    () =>
-      subscribe("automation:test-result", (r) => {
-        if (r.rule === rule) {
-          setResult(r.message);
-          window.setTimeout(() => setResult(null), 3000);
-        }
-      }),
-    [rule],
-  );
-  return (
-    <div className="flex items-center gap-2">
-      {result && <span className="text-[11px] lb-muted">{result}</span>}
-      <button className="lgs-btn lb-focus rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void broadcast("automation:test", { rule })}>
-        {t("common.test")}
-      </button>
-    </div>
-  );
-}
-
-function AutomationsTab({ s }: { s: Settings }) {
-  const { t } = useI18n();
-  const a = s.automations;
-  const setA = (patch: Partial<AutomationSettings>) => update((x) => ({ ...x, automations: { ...x.automations, ...patch } }));
-  return (
-    <Bento>
-      <Section title={t("settings.rule1")} description={t("settings.rule1Desc")}>
-        <Row label={t("common.enabled")}>
-          <TestButton rule="preMeetingPause" />
-          <Toggle label={t("common.enabled")} checked={a.preMeetingPause.enabled} onChange={(v) => setA({ preMeetingPause: { ...a.preMeetingPause, enabled: v } })} />
-        </Row>
-        <Row label={t("settings.minutesBefore")}>
-          <CommitInput type="number" width={70} value={a.preMeetingPause.minutes} onCommit={(v) => setA({ preMeetingPause: { ...a.preMeetingPause, minutes: Math.max(1, Math.min(60, Math.round(Number(v) || 2))) } })} />
-        </Row>
-      </Section>
-      <Section title={t("settings.rule2")} description={t("settings.rule2Desc")}>
-        <Row label={t("common.enabled")}>
-          <TestButton rule="aiLimitWarning" />
-          <Toggle label={t("common.enabled")} checked={a.aiLimitWarning.enabled} onChange={(v) => setA({ aiLimitWarning: { ...a.aiLimitWarning, enabled: v } })} />
-        </Row>
-        <Row label={t("settings.threshold")} hint={formatPercent(a.aiLimitWarning.thresholdPercent)}>
-          <input
-            type="range"
-            min={50}
-            max={99}
-            value={a.aiLimitWarning.thresholdPercent}
-            onChange={(e) => setA({ aiLimitWarning: { ...a.aiLimitWarning, thresholdPercent: Number(e.target.value) } })}
-            style={{ accentColor: "var(--lb-accent)" }}
-          />
-        </Row>
-        <Row label={t("settings.critical")} hint={formatPercent(a.aiLimitWarning.criticalPercent ?? 95)}>
-          <input
-            type="range"
-            min={60}
-            max={100}
-            value={a.aiLimitWarning.criticalPercent ?? 95}
-            onChange={(e) => setA({ aiLimitWarning: { ...a.aiLimitWarning, criticalPercent: Math.max(Number(e.target.value), a.aiLimitWarning.thresholdPercent + 1) } })}
-            style={{ accentColor: "var(--lb-red)" }}
-          />
-        </Row>
-        <Row label={t("settings.horizon")}>
-          <CommitInput type="number" width={70} value={a.aiLimitWarning.horizonHours} onCommit={(v) => setA({ aiLimitWarning: { ...a.aiLimitWarning, horizonHours: Math.max(1, Number(v) || 24) } })} />
-        </Row>
-      </Section>
-      <Section title={t("settings.rule3")} description={t("settings.rule3Desc")}>
-        <Row label={t("common.enabled")}>
-          <TestButton rule="revenueMilestone" />
-          <Toggle label={t("common.enabled")} checked={a.revenueMilestone.enabled} onChange={(v) => setA({ revenueMilestone: { ...a.revenueMilestone, enabled: v } })} />
-        </Row>
-        <Row label={t("settings.milestones")} hint={t("settings.milestonesHint")}>
-          <CommitInput
-            width={240}
-            value={a.revenueMilestone.milestones.join(", ")}
-            onCommit={(v) =>
-              setA({
-                revenueMilestone: {
-                  ...a.revenueMilestone,
-                  milestones: v
-                    .split(",")
-                    .map((x) => Number(x.replace(/[^0-9.]/g, "")))
-                    .filter((n) => Number.isFinite(n) && n > 0)
-                    .sort((x, y) => x - y),
-                },
-              })
-            }
-          />
-        </Row>
-      </Section>
-      <Section title={t("settings.rule4")} description={t("settings.rule4Desc")}>
-        <Row label={t("common.enabled")}>
-          <TestButton rule="renewalReminder" />
-          <Toggle label={t("common.enabled")} checked={a.renewalReminder.enabled} onChange={(v) => setA({ renewalReminder: { ...a.renewalReminder, enabled: v } })} />
-        </Row>
-        <Row label={t("settings.lookAhead")}>
-          <CommitInput type="number" width={70} value={a.renewalReminder.hours} onCommit={(v) => setA({ renewalReminder: { ...a.renewalReminder, hours: Math.max(1, Number(v) || 24) } })} />
-        </Row>
-        <Row label={t("settings.keywords")}>
-          <CommitInput
-            width={240}
-            value={a.renewalReminder.keywords.join(", ")}
-            onCommit={(v) => setA({ renewalReminder: { ...a.renewalReminder, keywords: v.split(",").map((k) => k.trim()).filter(Boolean) } })}
-          />
-        </Row>
-      </Section>
-      <Section title={t("settings.resetHistory")}>
-      <Row label={t("settings.resetHistory")} hint={t("settings.resetHistoryHint")}>
-        <button className="lgs-btn lb-focus rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void broadcast("automation:reset", null)}>
-          {t("common.reset")}
-        </button>
-      </Row>
-      </Section>
-    </Bento>
-  );
-}
-
-/** « CSS personnalisé » (#15): power users restyle the docks (gaps, padding, fonts, a widget by its
- * `[data-instance]`). Saved when the field loses focus; the backend caps it at 32 KB. */
-function CustomCss({ value }: { value: string }) {
-  const { t } = useI18n();
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = () => draft !== value && update((x) => ({ ...x, customCss: draft }));
-  return (
-    <Section title={t("settings.customCss")} description={t("settings.customCssHint")}>
-      <textarea
-        data-setting={t("settings.customCss")}
-        value={draft}
-        maxLength={32 * 1024}
-        spellCheck={false}
-        rows={6}
-        placeholder={".lb-pill { --lb-gap: 12px; }"}
-        aria-label={t("settings.customCss")}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        className="lb-focus mt-1 w-full resize-y rounded-lg border-none px-2.5 py-2 font-mono text-[11.5px] outline-none"
-        style={{ background: "var(--lb-track)", color: "var(--lb-text)" }}
-      />
-    </Section>
-  );
-}
-
-const ISSUES_URL = "https://github.com/Ayoub-Yone/Lucent/issues/new";
-/** GitHub refuses an issue body over 65 536 characters. */
 const ISSUE_BODY_MAX = 60_000;
 
-/** The issue body: the user's text + the redacted snapshot. Headings stay English for the maintainer. */
+/** Local diagnostic markdown: the user's notes + the redacted snapshot. */
 function reportMarkdown(what: string, steps: string, snapshot: Record<string, unknown>): string {
   const pretty = JSON.stringify(snapshot, null, 2);
   const head = ["### What happened", what.trim() || "_(not filled in)_", "", "### Steps to reproduce", steps.trim() || "_(not filled in)_", ""];
@@ -1653,13 +1010,11 @@ function BugReportTab() {
   const field = "lb-focus mt-1 w-full resize-y rounded-lg border-none px-2.5 py-2 text-[12px] outline-none";
   const fieldStyle = { background: "var(--lb-track)", color: "var(--lb-text)" };
 
-  const copyAndOpen = async () => {
+  const copyReport = async () => {
     if (!snapshot) return;
     setBusy(true);
     try {
       await navigator.clipboard.writeText(reportMarkdown(what, steps, snapshot));
-      const title = what.trim().split("\n")[0].slice(0, 80) || "Bug report";
-      await ipc.openTarget(`${ISSUES_URL}?title=${encodeURIComponent(`[Bug] ${title}`)}`);
       setStatus({ text: t("report.copied"), failed: false });
     } catch (e) {
       setStatus({ text: t("report.failed", { error: errorMessage(e) }), failed: true });
@@ -1697,8 +1052,8 @@ function BugReportTab() {
           {t("report.privacy")}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <button className="lgs-primary lb-focus flex items-center gap-1.5 rounded-full border-none px-3.5 py-1.5 text-[12px] font-semibold" disabled={!snapshot || busy} onClick={() => void copyAndOpen()}>
-            <ClipboardCopy size={13} /> {t("report.copyOpen")}
+          <button className="lgs-primary lb-focus flex items-center gap-1.5 rounded-full border-none px-3.5 py-1.5 text-[12px] font-semibold" disabled={!snapshot || busy} onClick={() => void copyReport()}>
+            <ClipboardCopy size={13} /> {t("palette.copy")}
           </button>
           <button className="lb-focus cursor-pointer border-none bg-transparent p-0 text-[12px] underline underline-offset-2" style={{ color: "var(--lb-text)" }} disabled={!snapshot || busy} onClick={() => void save()}>
             {t("report.save")}
@@ -1730,13 +1085,6 @@ function BugReportTab() {
 
 function AdvancedTab({ s }: { s: Settings }) {
   const { t } = useI18n();
-  const [glass, setGlass] = useState("");
-  useEffect(() => {
-    const load = () => void ipc.getGlassStatus().then(setGlass);
-    load();
-    const t = window.setInterval(load, 2000);
-    return () => window.clearInterval(t);
-  }, []);
   return (
     <Bento>
       <Section title={t("settings.testing")}>
@@ -1748,25 +1096,15 @@ function AdvancedTab({ s }: { s: Settings }) {
             <RefreshCw size={12} /> {t("settings.replaySetup")}
           </button>
         </Row>
-        <Row label={t("settings.simulation")} hint={t("settings.simulationHint")}>
-          <Toggle label={t("settings.simulation")} checked={s.simulation} onChange={(v) => update((x) => ({ ...x, simulation: v }))} />
-        </Row>
         <Row label={t("settings.dnd")} hint={t("settings.dndHint")}>
           <Toggle label={t("settings.dnd")} checked={s.doNotDisturb} onChange={(v) => update((x) => ({ ...x, doNotDisturb: v }))} />
         </Row>
       </Section>
       <Section title={t("settings.data")}>
-        <Row label={t("settings.pollMinutes")}>
-          <CommitInput type="number" width={70} value={s.providers.pollMinutes} onCommit={(v) => update((x) => ({ ...x, providers: { ...x.providers, pollMinutes: Math.max(1, Math.min(120, Math.round(Number(v) || 5))) } }))} />
-        </Row>
         <Row label={t("settings.storage")} hint={t("settings.storageHint")}>
-          <span className="text-[11.5px] lb-muted">%APPDATA%\lucent\lucent.db</span>
-        </Row>
-        <Row label={t("settings.glassCapture")} hint={t("settings.glassCaptureHint")}>
-          <span className="max-w-[260px] truncate text-[11.5px] lb-muted" title={glass}>{glass || "–"}</span>
+          <span className="text-[11.5px] lb-muted">%APPDATA%\lucent-safe\lucent-safe.db</span>
         </Row>
       </Section>
-      <CustomCss value={s.customCss ?? ""} />
       <Section title={t("settings.safety")}>
         <Row label={t("settings.restoreNow")} hint={t("settings.restoreNowHint")}>
           <button className="lgs-btn lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void ipc.setTaskbarMode("native")}>
@@ -1785,33 +1123,17 @@ function AdvancedTab({ s }: { s: Settings }) {
 
 /** Case- and accent-insensitive ("apparence" finds "Apparence", "meteo" finds "Météo"). */
 const APPEARANCE_DEFAULTS: Partial<Settings> = {
-  theme: "beige",
+  theme: "frosted",
   size: "medium",
   accent: "#0A84FF",
   glassFrostLevel: DEFAULT_FROST_LEVEL,
   clearMode: false,
   musicAmbiance: false,
   glassBulge: true,
-  captureVisible: false,
   barOutline: true,
   dockRadius: 22,
   glassRefraction: 1,
 };
-
-/** Small counters on nav items: connected accounts, upcoming events, active automations. */
-function useNavBadges(s: Settings | null): Partial<Record<Tab, string>> {
-  const providers = useHub((h) => h.providers);
-  if (!s) return {};
-  const live = (id: ProviderId) => ["ok", "simulated"].includes(providers[id]?.status ?? "");
-  const accounts = AI_PROVIDERS.filter(live).length;
-  const events = (providers.calendar?.data as { events?: unknown[] } | null | undefined)?.events?.length ?? 0;
-  const rules = Object.values(s.automations).filter((r) => (r as { enabled?: boolean }).enabled).length;
-  return {
-    accounts: accounts ? String(accounts) : undefined,
-    calendar: events ? String(events) : undefined,
-    automations: `${rules}/${Object.keys(s.automations).length}`,
-  };
-}
 
 export function SettingsModal() {
   const settings = useSettings();
@@ -1826,16 +1148,10 @@ export function SettingsModal() {
   /** Label of the setting a search result jumped to: scrolled into view and flashed once rendered. */
   const [focusSetting, setFocusSetting] = useState<string | null>(null);
   const [version, setVersion] = useState("");
-  /** « Check for updates »: running, or what it found (shown in place of the version for a few seconds). */
-  const [updateCheck, setUpdateCheck] = useState<{ checking: true } | { checking: false; text: string; failed: boolean; installing: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const ambient = useAmbientColors(settings?.musicAmbiance ?? false);
-  // Dark clear glass over the live desktop behind the window (tokens: `.lgs` in index.css). White text
-  // everywhere: PanelBackdrop smokes the glass more over bright desktops (`--g-dim` / `--g-veil`).
-  const [backdrop, setBackdrop] = useState<BackdropState>("pending");
-  const badges = useNavBadges(settings);
 
   useEffect(() => {
     void getVersion().then(setVersion).catch(() => undefined);
@@ -1881,21 +1197,6 @@ export function SettingsModal() {
     return () => window.clearTimeout(timer);
   }, [settings]);
 
-  // An answer stays a few seconds; « Installing… » stays until the installer closes Lucent.
-  useEffect(() => {
-    if (!updateCheck || updateCheck.checking || updateCheck.installing) return;
-    const timer = window.setTimeout(() => setUpdateCheck(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [updateCheck]);
-  const checkUpdate = () => {
-    if (updateCheck?.checking) return;
-    setUpdateCheck({ checking: true });
-    ipc
-      .checkForUpdate()
-      .then((next) => setUpdateCheck({ checking: false, failed: false, installing: next !== null, text: next ? t("update.installing", { version: next }) : t("update.upToDate") }))
-      .catch((e) => setUpdateCheck({ checking: false, failed: true, installing: false, text: `${t("update.failed")}: ${errorMessage(e)}` }));
-  };
-
   useEffect(() => {
     if (!confirmReset) return;
     const timer = window.setTimeout(() => setConfirmReset(false), 3500);
@@ -1929,9 +1230,8 @@ export function SettingsModal() {
 
   return (
     <div className="flex h-full w-full">
-      <div className="lgs relative flex h-full w-full overflow-hidden rounded-[20px]" style={rootStyle} data-ambient={ambient.length > 0 ? "on" : "off"} data-backdrop={backdrop}>
-        <PanelBackdrop onState={setBackdrop} />
-        {/* Smoke over the whole window (stronger over bright desktops), music colours from the top edge. */}
+      <div className="lgs relative flex h-full w-full overflow-hidden rounded-[20px]" style={rootStyle} data-ambient={ambient.length > 0 ? "on" : "off"} data-backdrop="frosted">
+        {/* Smoke over the whole window, music colours from the top edge. */}
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0"
@@ -1948,28 +1248,14 @@ export function SettingsModal() {
         >
           <div data-tauri-drag-region className="flex items-center gap-2 px-1 pt-0.5">
             <img src={appIconUrl(settings?.theme)} alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
-            <span data-tauri-drag-region className="text-[15px] font-bold tracking-tight">Lucent</span>
-            <button
-              type="button"
-              onClick={checkUpdate}
-              disabled={updateCheck?.checking}
-              aria-label={t("update.check")}
-              title={t("update.check")}
-              data-testid="check-update"
-              className="lb-focus grid size-5 shrink-0 place-items-center rounded-full border-none bg-transparent p-0 lb-muted hover:bg-[var(--g-hair)]"
-              style={{ color: "inherit" }}
-            >
-              <RefreshCw size={11} strokeWidth={2.4} className={updateCheck?.checking ? "motion-safe:animate-spin" : ""} />
-            </button>
-            {(version || updateCheck) && (
+            <span data-tauri-drag-region className="min-w-0 flex-1 truncate text-[14px] font-bold tracking-tight">Lucent Safe</span>
+            {version && (
               <span
-                aria-live="polite"
-                title={updateCheck && !updateCheck.checking ? updateCheck.text : undefined}
                 data-testid="version-badge"
                 className="min-w-0 truncate rounded-full px-1.5 py-[1px] text-[10px] font-semibold tabular-nums lb-muted"
-                style={{ background: "var(--g-hair)", color: updateCheck && !updateCheck.checking && updateCheck.failed ? "var(--lb-red)" : undefined }}
+                style={{ background: "var(--g-hair)" }}
               >
-                {updateCheck && !updateCheck.checking ? (updateCheck.failed ? t("update.failed") : updateCheck.text) : `v${version}`}
+                v{version}
               </span>
             )}
           </div>
@@ -2043,14 +1329,6 @@ export function SettingsModal() {
                     >
                       <Icon size={15} strokeWidth={active ? 2.5 : 2.1} style={{ color: active ? "var(--set-accent)" : "var(--lb-muted)" }} />
                       <span className="min-w-0 flex-1 truncate">{t(label)}</span>
-                      {badges[id] && (
-                        <span
-                          className="shrink-0 rounded-full px-1.5 text-[10px] font-semibold tabular-nums"
-                          style={{ background: active ? "color-mix(in oklch, var(--set-accent) 16%, transparent)" : "var(--g-hair)", color: active ? "var(--set-accent)" : "var(--lb-muted)" }}
-                        >
-                          {badges[id]}
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -2081,14 +1359,6 @@ export function SettingsModal() {
               <WidgetsTab s={settings} />
             ) : tab === "modules" ? (
               <ModulesTab s={settings} />
-            ) : tab === "accounts" ? (
-              <AccountsTab s={settings} />
-            ) : tab === "calendar" ? (
-              <CalendarTab />
-            ) : tab === "integrations" ? (
-              <IntegrationsTab s={settings} />
-            ) : tab === "automations" ? (
-              <AutomationsTab s={settings} />
             ) : tab === "report" ? (
               <BugReportTab />
             ) : (

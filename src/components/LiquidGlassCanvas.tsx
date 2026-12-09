@@ -3,7 +3,7 @@
 // Pipeline (renders only when a new backdrop frame arrives, the canvas resizes, the optics change,
 // the cursor moves over the dock or the adaptive luminance is still easing, never on an idle rAF
 // loop, so a static desktop costs zero GPU work):
-//   upload  glass://capture BGRA  ->  source texture (swizzled to RGB in the first pass)
+//   upload  wallpaper BGRA    ->  source texture (swizzled to RGB in the first pass)
 //           The live capture includes a 64px margin around the pill (X-Inner says where the pill
 //           is), so the blur, the bulge and the shadow read real colour beyond the pill's edge.
 //   pass 1  dual-Kawase blur pyramid; depth and offset come from the « Clair ↔ Givré » slider
@@ -29,12 +29,11 @@
 //               soft inner shadow, anti-aliased mask, drop shadow from the same SDF.
 //               Hover only re-runs this composite pass; the blur stays cached.
 
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { brightDiffusion, type FrostPreset } from "../engine/ThemeEngine";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isExtraDock, subscribe } from "../lib/ipc";
+import { ipc, subscribe } from "../lib/ipc";
 import { MAG_HEADROOM, getGlassHover, onGlassHover } from "../lib/magnify";
+import type { WallpaperInfo } from "../types/lucent";
 
 /** Transparent CSS px around the pill inside the canvas: bulge, stretch and drop shadow room. */
 const PAD = MAG_HEADROOM;
@@ -637,21 +636,103 @@ class GlassRenderer {
   }
 }
 
-const CAPTURE_URL = convertFileSrc("capture", "glass");
-/** Extra docks (`dock-1`…) read their own screen's capture. */
-const CAPTURE_DOCK = isExtraDock ? `&dock=${encodeURIComponent(getCurrentWindow().label)}` : "";
-
-/** `X-Inner: x,y,w,h`, the pill inside the frame; the whole frame when absent or malformed. */
-function parseInner(header: string | null, width: number, height: number): [number, number, number, number] {
-  const parts = (header ?? "").split(",").map(Number);
-  const [x, y, w, h] = parts;
-  const valid = parts.length === 4 && parts.every((n) => Number.isFinite(n) && n >= 0) && w > 0 && h > 0 && x + w <= width && y + h <= height;
-  return valid ? [x, y, w, h] : [0, 0, width, height];
-}
-
 /** Time constants of the adaptive-luminance / foreground-ink and ambient-colour easing (the CSS bar glow takes 600 ms). */
 const LUM_TAU = 0.35;
 const AMBIENT_TAU = 0.2;
+
+/** Render the cropped static wallpaper slice under the dock pill into a BGRA buffer (no DXGI screen capture). */
+function renderWallpaperSlice(
+  info: WallpaperInfo,
+  bitmap: ImageBitmap | null,
+  canvas: HTMLCanvasElement,
+): [Uint8Array, [number, number, number, number]] | null {
+  const cw = canvas.width;
+  const ch = canvas.height;
+  if (cw <= 0 || ch <= 0) return null;
+
+  const dpr = window.devicePixelRatio || 1;
+  const padPx = Math.min(Math.round((1 + PAD) * dpr), Math.floor(Math.min(cw, ch) / 4));
+  const inner: [number, number, number, number] = [
+    padPx,
+    padPx,
+    Math.max(1, cw - padPx * 2),
+    Math.max(1, ch - padPx * 2),
+  ];
+
+  const [fbR, fbG, fbB] = info.fallbackRgb;
+  if (!bitmap || !info.hasImage) {
+    const px = new Uint8Array(cw * ch * 4);
+    for (let i = 0; i < px.length; i += 4) {
+      px[i] = fbB;
+      px[i + 1] = fbG;
+      px[i + 2] = fbR;
+      px[i + 3] = 255;
+    }
+    return [px, inner];
+  }
+
+  const off = document.createElement("canvas");
+  off.width = cw;
+  off.height = ch;
+  const ctx = off.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = `rgb(${fbR} ${fbG} ${fbB})`;
+  ctx.fillRect(0, 0, cw, ch);
+
+  const [mx, my, mw, mh] = info.monitorRect;
+  const [wx, wy] = info.windowRect;
+  const monW = mw > 0 ? mw : window.screen.width * dpr;
+  const monH = mh > 0 ? mh : window.screen.height * dpr;
+  const r = canvas.getBoundingClientRect();
+  const relX = wx + r.left * dpr - mx;
+  const relY = wy + r.top * dpr - my;
+  const iw = bitmap.width;
+  const ih = bitmap.height;
+
+  if (iw > 0 && ih > 0) {
+    switch (info.style) {
+      case "stretch":
+        ctx.drawImage(bitmap, -relX, -relY, monW, monH);
+        break;
+      case "fit": {
+        const s = Math.min(monW / iw, monH / ih);
+        ctx.drawImage(bitmap, (monW - iw * s) / 2 - relX, (monH - ih * s) / 2 - relY, iw * s, ih * s);
+        break;
+      }
+      case "center":
+        ctx.drawImage(bitmap, (monW - iw) / 2 - relX, (monH - ih) / 2 - relY, iw, ih);
+        break;
+      case "tile": {
+        const pat = ctx.createPattern(bitmap, "repeat");
+        if (pat) {
+          ctx.save();
+          ctx.translate(-relX, -relY);
+          ctx.fillStyle = pat;
+          ctx.fillRect(relX, relY, cw, ch);
+          ctx.restore();
+        }
+        break;
+      }
+      default: {
+        // "fill" / "span"
+        const s = Math.max(monW / iw, monH / ih);
+        ctx.drawImage(bitmap, (monW - iw * s) / 2 - relX, (monH - ih * s) / 2 - relY, iw * s, ih * s);
+        break;
+      }
+    }
+  }
+
+  const rgba = ctx.getImageData(0, 0, cw, ch).data;
+  const bgra = new Uint8Array(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) {
+    bgra[i] = rgba[i + 2];
+    bgra[i + 1] = rgba[i + 1];
+    bgra[i + 2] = rgba[i];
+    bgra[i + 3] = rgba[i + 3];
+  }
+  return [bgra, inner];
+}
 
 /** sRGB byte -> linear channel, WCAG 2.x (webaim.org/resources/contrastchecker). */
 const SRGB_LINEAR = Float32Array.from({ length: 256 }, (_, v) => {
@@ -755,9 +836,6 @@ export function LiquidGlassCanvas(props: {
     // GPU process reset (driver update or reset, DWM restart): every GL object is gone until the
     // context comes back, so nothing is drawn or uploaded meanwhile and the CSS fallback shows.
     let lost = false;
-    let inflight = false;
-    let wanted = 0;
-    let fetched = -1;
     let hasFrame = false;
     let raf = 0;
     let lum = -1;
@@ -828,27 +906,63 @@ export function LiquidGlassCanvas(props: {
     };
     redraw.current = scheduleDraw;
 
-    const pull = async () => {
-      if (inflight || disposed || wanted === fetched) return;
-      inflight = true;
-      const seq = wanted;
+    const wallpaperRef = {
+      hash: "",
+      info: null as WallpaperInfo | null,
+      bitmap: null as ImageBitmap | null,
+      inflight: false,
+      queued: false,
+    };
+
+    const uploadWallpaper = () => {
+      if (disposed || lost || solidRef.current || !wallpaperRef.info) return;
+      const slice = renderWallpaperSlice(wallpaperRef.info, wallpaperRef.bitmap, canvas);
+      if (!slice) return;
+      const [bgra, inner] = slice;
+      const [r, g, b] = wallpaperRef.info.fallbackRgb;
+      renderer.body = [r / 255, g / 255, b / 255];
+      renderer.upload(canvas.width, canvas.height, bgra, inner);
+      scheduleDraw();
+    };
+
+    const refreshWallpaper = async () => {
+      if (disposed || lost || solidRef.current) return;
+      if (wallpaperRef.inflight) {
+        wallpaperRef.queued = true;
+        return;
+      }
+      wallpaperRef.inflight = true;
       try {
-        const resp = await fetch(`${CAPTURE_URL}?t=${seq}${CAPTURE_DOCK}`, { cache: "no-store" });
-        if (resp.status === 200) {
-          const w = Number(resp.headers.get("X-Width"));
-          const h = Number(resp.headers.get("X-Height"));
-          const buf = new Uint8Array(await resp.arrayBuffer());
-          if (w > 0 && h > 0 && buf.length === w * h * 4 && !disposed && !lost) {
-            renderer.upload(w, h, buf, parseInner(resp.headers.get("X-Inner"), w, h));
-            scheduleDraw();
+        const info = await ipc.getWallpaperInfo();
+        if (disposed || lost || solidRef.current) return;
+        const hashChanged = info.hash !== wallpaperRef.hash;
+        wallpaperRef.info = info;
+        if (!info.hasImage) {
+          wallpaperRef.bitmap?.close();
+          wallpaperRef.bitmap = null;
+          wallpaperRef.hash = "";
+        } else if (hashChanged || !wallpaperRef.bitmap) {
+          const bytes = await ipc.getWallpaperImage();
+          if (disposed || lost || solidRef.current) return;
+          const blob = new Blob([bytes], { type: info.mime || "image/jpeg" });
+          const nextBmp = await createImageBitmap(blob);
+          if (disposed) {
+            nextBmp.close();
+            return;
           }
+          wallpaperRef.bitmap?.close();
+          wallpaperRef.bitmap = nextBmp;
+          wallpaperRef.hash = info.hash;
         }
-        fetched = seq;
+        uploadWallpaper();
       } catch (err) {
-        console.warn("[lucent] glass frame fetch failed", err);
+        console.warn("[lucent] static wallpaper refraction failed", err);
       } finally {
-        inflight = false;
-        if (wanted !== fetched) void pull();
+        wallpaperRef.inflight = false;
+        if (wallpaperRef.queued && !disposed) {
+          wallpaperRef.queued = false;
+          void refreshWallpaper();
+        }
       }
     };
 
@@ -862,8 +976,8 @@ export function LiquidGlassCanvas(props: {
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
-        // Resizing clears the buffer: repaint before this frame is shown (an rAF draw left the bar transparent for one).
-        if (raf) cancelAnimationFrame(raf);
+        if (!solidRef.current && wallpaperRef.info) uploadWallpaper();
+        else if (raf) cancelAnimationFrame(raf);
         draw(performance.now());
       }
     };
@@ -891,24 +1005,22 @@ export function LiquidGlassCanvas(props: {
     canvas.addEventListener("webglcontextlost", onLost);
     canvas.addEventListener("webglcontextrestored", onRestored);
 
-    // Solid themes never read the desktop: their flat source is uploaded by the effect below.
-    const off = solidRef.current
-      ? () => undefined
-      : subscribe("glass:frame", (seq) => {
-          wanted = seq;
-          void pull();
-        });
-    // Pick up a frame captured before this component mounted.
-    if (!solidRef.current) {
-      wanted = Number.MAX_SAFE_INTEGER;
-      void pull();
-    }
+    const offWallpaper = subscribe("wallpaper:changed", () => {
+      if (!solidRef.current) void refreshWallpaper();
+    });
+    const offLayout = subscribe("dock:layout", () => {
+      if (!solidRef.current) void refreshWallpaper();
+    });
+    if (!solidRef.current) void refreshWallpaper();
 
     return () => {
       disposed = true;
       redraw.current = null;
       rendererRef.current = null;
-      off();
+      wallpaperRef.bitmap?.close();
+      wallpaperRef.bitmap = null;
+      offWallpaper();
+      offLayout();
       offHover();
       ro.disconnect();
       canvas.removeEventListener("webglcontextlost", onLost);
@@ -921,7 +1033,7 @@ export function LiquidGlassCanvas(props: {
       if (host) delete host.dataset.glassBright;
       activeCb.current(false);
     };
-  }, [generation]);
+  }, [generation, solid]);
 
   // Solid source: a small flat frame of the theme's surface colour (BGRA, like the capture).
   useEffect(() => {

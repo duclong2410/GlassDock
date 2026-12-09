@@ -17,7 +17,6 @@ import {
   Ruler,
   Settings as SettingsIcon,
   Trash2,
-  Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -26,13 +25,13 @@ import { WindowsButton } from "./SystemMenu";
 import { LiveIsland } from "./LiveIsland";
 import { openSettings, WidgetBoundary } from "./ui";
 import { createPortal } from "react-dom";
-import { getHub, useHub } from "../engine/DataHub";
+import { useHub } from "../engine/DataHub";
 import { APP_ICON_THEMES, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, concentric, frostPreset } from "../engine/ThemeEngine";
 import { LANGUAGES, useI18n } from "../i18n";
 import { pushDragCapture, useHitRegion } from "../lib/hitRegions";
 import { GLASS_BULGE, MAG_HEADROOM, attachMagnifier } from "../lib/magnify";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { broadcast, ipc, isExtraDock, subscribe, type HitRect } from "../lib/ipc";
+import { broadcast, ipc, subscribe } from "../lib/ipc";
 import { setMiniPlayerSpot } from "../widgets/MediaController";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { clamp } from "../lib/format";
@@ -202,19 +201,16 @@ export function DockContainer() {
   useHitRegion(pillRef, !fullscreen);
   useHitRegion(headroomRef, !fullscreen && magnifying);
 
-  const theme = THEMES[settings?.theme ?? "liquid-glass"] ?? THEMES["liquid-glass"];
+  const theme = THEMES[settings?.theme ?? "frosted"] ?? THEMES.frosted;
   const size = SIZES[settings?.size ?? "medium"];
-  // Mode Clear: no bar surface (and no glass capture), every widget floats in its own capsule.
+  // Mode Clear: no bar surface (and no glass background), every widget floats in its own capsule.
   const clear = settings?.clearMode ?? false;
   // « Effet de bulle »: solid themes also run the shader (over a flat colour) so their capsule can swell.
   const bulgeOn = settings?.glassBulge ?? true;
-  // Fully transparent: no shader at all (it would paint a capsule), so no capture and no bulge either.
+  // Fully transparent: no shader at all (it would paint a capsule), so no refraction and no bulge either.
   const glass = !clear && theme.id !== "transparent" && (theme.usesGlassShader || bulgeOn);
-  // Extra docks paint the theme's surface unless « Verre liquide sur tous les écrans » gives them their own capture.
-  // Snapshot mode (« Visible dans les captures ») has none for them (extra_loop): waiting for a frame left them on the
-  // CSS fallback, without the shader and its bulge.
-  const liveHere = !isExtraDock || ((settings?.glassAllMonitors ?? false) && !(settings?.captureVisible ?? false));
-  const solid = theme.usesGlassShader && liveHere ? undefined : theme.surface;
+  // Opt-in Liquid Glass / Matte Glass refract the user's static wallpaper; Frosted/solid themes paint theme.surface.
+  const solid = theme.usesGlassShader ? undefined : theme.surface;
   const music = useAmbientColors(settings?.musicAmbiance ?? false);
   // Pure OLED Black and the app-icon themes: the shader keeps the bulge but paints the bar flat in theme.surface
   // (the icon's tile colour), with no tint, rim, glint or haze that would shift it.
@@ -267,45 +263,6 @@ export function DockContainer() {
     setLayout(next);
     void ipc.saveLayout(next);
   }, []);
-
-  // ------------------------------------------------------------ liquid glass capture rect
-
-  useEffect(() => {
-    if (!glass || !liveHere) return;
-    const pill = pillRef.current;
-    if (!pill) return;
-    let sent: number[] | null = null;
-    const report = (force = false) => {
-      // Nothing is captured while hidden behind a fullscreen app.
-      if (getHub().fullscreen) return;
-      // Sliding in / out or snap-dragged, the pill is not where it rests: its transformed box sent a wrong capture
-      // rect for up to 2 s. Skipped; `transitionend` reports the resting box.
-      if (!new DOMMatrixReadOnly(getComputedStyle(pill).transform).isIdentity) return;
-      const dpr = window.devicePixelRatio || 1;
-      const r = pill.getBoundingClientRect();
-      const next: HitRect = [r.left * dpr, r.top * dpr, r.width * dpr, r.height * dpr];
-      // Each new rect forces a full re-capture: sub-4 px jitter is not worth one, the 2 s tick still lands it exactly.
-      const last = sent;
-      if (!force && last && next.every((v, i) => Math.abs(v - last[i]) < 4)) return;
-      sent = next;
-      void ipc.setGlassRect(next).catch(() => undefined);
-    };
-    const settled = (e: TransitionEvent) => {
-      if (e.target === pill && e.propertyName === "transform") report();
-    };
-    const ro = new ResizeObserver(() => report());
-    ro.observe(pill);
-    report();
-    pill.addEventListener("transitionend", settled);
-    const off = subscribe("dock:layout", () => window.setTimeout(() => report(), 50));
-    const t = window.setInterval(() => report(true), 2000);
-    return () => {
-      ro.disconnect();
-      pill.removeEventListener("transitionend", settled);
-      off();
-      window.clearInterval(t);
-    };
-  }, [glass, liveHere, position, settings?.size]);
 
   // ------------------------------------------------------------ strip edge fade
 
@@ -547,7 +504,7 @@ export function DockContainer() {
         icon: Palette,
         submenu: THEME_ORDER.map((id) => ({
           id: `theme-${id}`,
-          label: t(`theme.${id}.name`),
+          label: i18n.td(`theme.${id}.name`, id === "frosted" ? "Frosted" : id),
           checked: settings?.theme === id,
           onSelect: () => void patchSettings((s) => ({ ...s, theme: id })),
         })),
@@ -585,10 +542,8 @@ export function DockContainer() {
           onSelect: () => void patchSettings((s) => ({ ...s, language: l.id })),
         })),
       },
-      { id: "automations", label: t("menu.automations"), icon: Zap, onSelect: () => openSettings("automations") },
       { id: "settings", label: t("menu.settings"), icon: SettingsIcon, onSelect: () => openSettings("general") },
-      // The snapshot is taken now, before Settings opens over the dock's state.
-      { id: "report", label: t("report.title"), icon: Bug, onSelect: () => void ipc.openBugReport() },
+      { id: "report", label: t("report.title"), icon: Bug, onSelect: () => openSettings("report") },
       { id: "quit", label: t("menu.quit"), icon: Power, danger: true, separatorBefore: true, onSelect: () => void ipc.restoreTaskbarAndQuit() },
     );
     return items;

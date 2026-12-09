@@ -2,15 +2,13 @@
 
 import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Settings2 } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useHitRegion } from "../lib/hitRegions";
 import { ipc } from "../lib/ipc";
-import { useI18n } from "../i18n";
-import { usePreview } from "../lib/hooks";
 import { useHub } from "../engine/DataHub";
 import { clamp } from "../lib/format";
 import { noteAction } from "../lib/reportErrors";
-import type { ProviderId, Span } from "../types/lucent";
+import type { Span } from "../types/lucent";
 
 export function spanCss(span: Span): CSSProperties {
   const units = span === "1x1" ? 1 : span === "2x1" ? 2 : span === "3x1" ? 3 : 0;
@@ -182,47 +180,6 @@ export function Ring(props: { value: number; size: number; stroke?: number; colo
  *  already-open window is told to switch by the backend. */
 export function openSettings(tab = "general"): void {
   void ipc.openWindow("settings", tab);
-}
-
-/** Unconfigured / error states shared by every provider widget. */
-export function ProviderState(props: {
-  span: Span;
-  providerId: ProviderId;
-  glyph: ReactNode;
-  name: string;
-  status: string;
-  error: string | null;
-  tab?: string;
-}) {
-  const { span, glyph, name, status, error, tab = "accounts" } = props;
-  const preview = usePreview();
-  const { t } = useI18n();
-  const loading = status === "loading";
-  return (
-    <WidgetCard span={span} onClick={preview || loading ? undefined : () => openSettings(tab)} title={error ?? undefined}>
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="shrink-0">{glyph}</div>
-        <div className="min-w-0 leading-tight">
-          <div className="truncate font-semibold">{name}</div>
-          <div className="flex items-center gap-1 truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
-            {loading ? (
-              <span style={{ animation: "lb-pulse 1.4s steps(10) infinite" }}>{t("common.loading")}</span>
-            ) : status === "error" ? (
-              <>
-                <AlertTriangle size={10} className="shrink-0" style={{ color: "var(--lb-amber)" }} />
-                <span className="truncate">{error ?? t("common.error")}</span>
-              </>
-            ) : (
-              <>
-                <Settings2 size={10} className="shrink-0" />
-                <span className="truncate">{t("common.setup")}</span>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    </WidgetCard>
-  );
 }
 
 const OPEN_MS = 180;

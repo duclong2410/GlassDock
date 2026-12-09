@@ -1,9 +1,10 @@
 // Surface themes + size presets, applied as CSS custom properties on <html>.
+// Lucent Safe Edition uses non-capture frosted/solid surfaces only (zero DXGI screen capture, zero customCss).
 
 import type { GlassTint, SizePreset, SizeTokens, ThemeId, ThemeTokens } from "../types/lucent";
 
 /**
- * A matte bar in the tile colour of one app-icon render (printed by scripts/gen-app-icons.py), built like Beige:
+ * A matte bar in the tile colour of one app-icon render, built like Beige:
  * opaque surface, cards one step toward the ink, the ink with the better contrast on that colour.
  */
 function matte(id: ThemeId, tile: string, light: boolean): ThemeTokens {
@@ -30,42 +31,57 @@ function matte(id: ThemeId, tile: string, light: boolean): ThemeTokens {
 }
 
 export const THEMES: Record<ThemeId, ThemeTokens> = {
-  // iOS Liquid Glass (default): the shader refracts the live desktop through a curved, clear lens.
+  // Frosted (Safe Edition default): clean non-capture frosted dark glass surface with WebGL2 bulge support.
+  frosted: {
+    id: "frosted",
+    scheme: "dark",
+    surface: "rgba(22, 24, 30, 0.84)",
+    border: "1px solid rgb(255 255 255 / 0.16)",
+    card: "rgb(255 255 255 / 0.065)",
+    cardBorder: "rgb(255 255 255 / 0.11)",
+    cardHover: "rgb(255 255 255 / 0.12)",
+    text: "#F5F5F7",
+    muted: "rgba(235, 235, 245, 0.72)",
+    faint: "rgba(235, 235, 245, 0.42)",
+    track: "rgb(255 255 255 / 0.15)",
+    backdrop: "blur(24px) saturate(160%)",
+    menu: "linear-gradient(180deg in oklch, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 45%), rgba(24, 26, 32, 0.92)",
+    shadow: "0 10px 36px rgb(0 0 0 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.16)",
+    usesGlassShader: false,
+  },
+  // Liquid Glass (non-capture frosted shader path: keeps WebGL2 bulge, specular rim & Ambiance Musique without DXGI).
   "liquid-glass": {
     id: "liquid-glass",
     scheme: "dark",
-    surface: "rgba(16, 18, 24, 0.30)",
+    surface: "rgba(20, 22, 28, 0.78)",
     border: "1px solid rgb(255 255 255 / 0.2)",
-    // Near-clear tiles with a thin specular edge: they must not darken the clear capsule.
-    card: "rgb(255 255 255 / 0.045)",
+    card: "rgb(255 255 255 / 0.055)",
     cardBorder: "rgb(255 255 255 / 0.14)",
-    cardHover: "rgb(255 255 255 / 0.09)",
+    cardHover: "rgb(255 255 255 / 0.1)",
     text: "#F5F5F7",
-    muted: "rgba(235, 235, 245, 0.7)",
-    faint: "rgba(235, 235, 245, 0.4)",
+    muted: "rgba(235, 235, 245, 0.72)",
+    faint: "rgba(235, 235, 245, 0.42)",
     track: "rgb(255 255 255 / 0.16)",
-    backdrop: "none",
-    // Popovers (tray grid, volume mixer, search, previews, menus) share the clear glossy finish:
-    // a top sheen over a lighter veil, plus a specular inner lip.
-    menu: "linear-gradient(180deg in oklch, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02) 42%, rgb(255 255 255 / 0)), rgba(28, 30, 36, 0.8)",
-    shadow: "0 10px 36px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.2)",
+    backdrop: "blur(24px) saturate(160%)",
+    menu: "linear-gradient(180deg in oklch, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02) 42%, rgb(255 255 255 / 0)), rgba(28, 30, 36, 0.88)",
+    shadow: "0 10px 36px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.2)",
     usesGlassShader: true,
   },
-  // Matte Liquid Glass: same lens, deeper creamy diffusion, subdued rim, velvety dark veil.
+  // Matte Glass (non-capture frosted shader path).
   "matte-glass": {
     id: "matte-glass",
     scheme: "dark",
-    surface: "rgba(14, 15, 20, 0.42)",
+    surface: "rgba(18, 20, 26, 0.86)",
     border: "1px solid rgb(255 255 255 / 0.14)",
     card: "rgb(255 255 255 / 0.06)",
     cardBorder: "rgb(255 255 255 / 0.09)",
     cardHover: "rgb(255 255 255 / 0.12)",
     text: "#F2F2F5",
-    muted: "rgba(232, 232, 240, 0.66)",
-    faint: "rgba(232, 232, 240, 0.38)",
+    muted: "rgba(232, 232, 240, 0.68)",
+    faint: "rgba(232, 232, 240, 0.4)",
     track: "rgb(255 255 255 / 0.13)",
-    backdrop: "none",
-    menu: "linear-gradient(180deg in oklch, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0) 45%), rgba(26, 27, 32, 0.88)",
+    backdrop: "blur(24px) saturate(140%)",
+    menu: "linear-gradient(180deg in oklch, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0) 45%), rgba(26, 27, 32, 0.92)",
     shadow: "0 10px 40px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.12)",
     usesGlassShader: true,
   },
@@ -87,7 +103,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "0 8px 28px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.85)",
     usesGlassShader: false,
   },
-  // Beige: the original Lucent icon's tile colour (median of the tile, #F0EBE4), warm dark ink.
+  // Beige: warm matte tile colour (#F0EBE4), warm dark ink.
   beige: {
     id: "beige",
     scheme: "light",
@@ -105,7 +121,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "0 8px 28px rgb(60 40 20 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.8)",
     usesGlassShader: false,
   },
-  // The other app-icon tiles. Ink by WCAG contrast: rose and orange read better with dark ink than white.
+  // App-icon tile themes. Ink by WCAG contrast.
   obsidian: matte("obsidian", "#141414", false),
   cobalt: matte("cobalt", "#233C96", false),
   purple: matte("purple", "#451B71", false),
@@ -122,7 +138,6 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     border: "1px solid transparent",
     card: "#000000",
     cardBorder: "transparent",
-    // Hover is the one lit state: a faint white wash, everything at rest stays #000.
     cardHover: "rgb(255 255 255 / 0.12)",
     text: "#F4F4F5",
     muted: "rgba(228, 228, 231, 0.6)",
@@ -133,14 +148,12 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "none",
     usesGlassShader: false,
   },
-  // Fully transparent: the bar and every pill have no fill at all, only a 1 px white hairline; white type and icons
-  // carry a soft shadow (index.css) so they read on bright and dark wallpapers. Flyouts keep a readable dark glass.
+  // Fully transparent: the bar and every pill have no fill at all, only a 1 px white hairline.
   transparent: {
     id: "transparent",
     scheme: "dark",
     surface: "transparent",
     border: "1px solid rgb(255 255 255 / 0.18)",
-    // Cards inside flyouts keep a faint fill; on the bar itself index.css takes every fill away.
     card: "rgb(255 255 255 / 0.06)",
     cardBorder: "rgb(255 255 255 / 0.18)",
     cardHover: "rgb(255 255 255 / 0.1)",
@@ -155,6 +168,10 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
   },
 };
 
+export function resolveTheme(themeId: string | undefined): ThemeTokens {
+  return THEMES[themeId as ThemeId] ?? THEMES.frosted;
+}
+
 /** Glass tint swatches, fed to the shader as its ambient palette (dominant, mid, far end). Clear = none. */
 export const GLASS_TINTS: Record<GlassTint, string[]> = {
   clear: [],
@@ -168,44 +185,15 @@ export const GLASS_TINTS: Record<GlassTint, string[]> = {
 };
 export const GLASS_TINT_ORDER: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose", "amber", "ocean"];
 
-/** One-click glass styles (Settings › Liquid Glass): each sets the four optics settings at once. */
-export interface GlassStyle {
-  theme: ThemeId;
-  glassFrostLevel: number;
-  glassRefraction: number;
-  glassTint: GlassTint;
-}
-export type GlassStyleId = "calibrated" | "optical" | "frost" | "smoked" | "lagoon" | "blush";
-export const GLASS_STYLES: Record<GlassStyleId, GlassStyle> = {
-  calibrated: { theme: "liquid-glass", glassFrostLevel: 0.2, glassRefraction: 1, glassTint: "clear" },
-  optical: { theme: "liquid-glass", glassFrostLevel: 0, glassRefraction: 1.4, glassTint: "clear" },
-  frost: { theme: "liquid-glass", glassFrostLevel: 0.85, glassRefraction: 0.8, glassTint: "clear" },
-  smoked: { theme: "matte-glass", glassFrostLevel: 0.55, glassRefraction: 1, glassTint: "smoke" },
-  lagoon: { theme: "liquid-glass", glassFrostLevel: 0.3, glassRefraction: 1.2, glassTint: "ocean" },
-  blush: { theme: "liquid-glass", glassFrostLevel: 0.35, glassRefraction: 1.1, glassTint: "rose" },
-};
-export const GLASS_STYLE_ORDER: GlassStyleId[] = ["calibrated", "optical", "frost", "smoked", "lagoon", "blush"];
-
-/** The style whose four values the settings match exactly (null once the user fine-tunes). */
-export function activeGlassStyle(s: { theme: ThemeId; glassFrostLevel?: number; glassRefraction?: number; glassTint?: GlassTint }): GlassStyleId | null {
-  const near = (a: number | undefined, b: number) => Math.abs((a ?? NaN) - b) < 0.005;
-  return (
-    GLASS_STYLE_ORDER.find((id) => {
-      const g = GLASS_STYLES[id];
-      return s.theme === g.theme && near(s.glassFrostLevel, g.glassFrostLevel) && near(s.glassRefraction, g.glassRefraction) && (s.glassTint ?? "clear") === g.glassTint;
-    }) ?? null
-  );
-}
-
 export const THEME_ORDER: ThemeId[] = [
-  "liquid-glass", "matte-glass", "white", "beige",
+  "frosted", "liquid-glass", "matte-glass", "white", "beige",
   "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black", "transparent",
 ];
 
-/** Themes with their own app icon (beige = the original). PNGs in public/app-icons, made by scripts/gen-app-icons.py. */
+/** Themes with their own app icon (beige = the original). PNGs in public/app-icons. */
 export const APP_ICON_THEMES: ThemeId[] = ["beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black"];
 
-/** The in-app Lucent mark for `theme`; the glass and other themes get beige (the Rust side does the same). */
+/** The in-app Lucent mark for `theme`; the frosted/glass themes get beige (the Rust side does the same). */
 export const appIconUrl = (theme: string | undefined): string =>
   `/app-icons/${APP_ICON_THEMES.includes(theme as ThemeId) ? theme : "beige"}.png`;
 
@@ -213,11 +201,6 @@ export const appIconUrl = (theme: string | undefined): string =>
 export const appCapsuleUrl = (theme: string | undefined): string =>
   `/app-icons/${APP_ICON_THEMES.includes(theme as ThemeId) ? theme : "beige"}-capsule.png`;
 
-/**
- * The app icon's tile as CSS, so the Start button's tile stretches with the button while the capsule keeps its size:
- * the bar colour (= the icon's tile) with the icon's diagonal light, OKLab L ± `LIGHT` (0.039) in scripts/gen-app-icons.py.
- * OKLab, not oklch: WebView2 drops the hue of a near-grey surface (beige) in `oklch(from …)`, and hue 0 turns it pink.
- */
 export const ICON_TILE_BACKGROUND =
   "linear-gradient(to bottom right in oklab, oklab(from var(--lb-surface) calc(l + 0.039) a b), oklab(from var(--lb-surface) calc(l - 0.039) a b))";
 
@@ -239,7 +222,7 @@ export function spanWidth(span: "1x1" | "2x1" | "3x1", size: SizeTokens): number
 }
 
 export function applyTheme(themeId: ThemeId, sizeId: SizePreset, accent: string): void {
-  const theme = THEMES[themeId] ?? THEMES["liquid-glass"];
+  const theme = resolveTheme(themeId);
   const size = SIZES[sizeId] ?? SIZES.medium;
   const root = document.documentElement;
   const vars: Record<string, string> = {
@@ -255,7 +238,6 @@ export function applyTheme(themeId: ThemeId, sizeId: SizePreset, accent: string)
     "--lb-backdrop": theme.backdrop,
     "--lb-menu": theme.menu,
     "--lb-shadow": theme.shadow,
-    // « Contour » off: the theme shadow without its inset lips (those read as lines).
     "--lb-shadow-drop": theme.shadow.split(/,(?![^(]*\))/).filter((p) => !p.includes("inset")).join(",") || "none",
     "--lb-accent": accent,
     "--lb-height": `${size.height}px`,
@@ -276,35 +258,25 @@ export function applyTheme(themeId: ThemeId, sizeId: SizePreset, accent: string)
   root.style.colorScheme = theme.scheme;
 }
 
-// ---------------------------------------------------------------- liquid-glass optics
+// ---------------------------------------------------------------- non-capture shader optics
 
-/** Everything the glass shader needs, derived from the theme and the « Clair ↔ Givré » slider. */
+/** Everything the non-capture WebGL2 bulge shader needs, derived from the theme and frost slider. */
 export interface FrostPreset {
-  /** Dual-Kawase pyramid depth (each level doubles the blur radius). */
   levels: number;
-  /** Kawase sample offset in half-texels. */
   offset: number;
-  /** Sigma (in taps) of the separable Gaussian smoothing pass after the pyramid. */
   gauss: number;
-  /** Veil opacity over the blurred desktop (the adaptive luminance adds to it). */
   tint: number;
-  /** Veil colour, 0..1. */
   tintRgb: [number, number, number];
-  /** Inward UV displacement at the very rim, CSS px. */
   refraction: number;
-  /** How much of the sharp (barely blurred) desktop the curved rim shows, 0..1. */
   clarity: number;
-  /** Specular rim / bevel / glint strength multiplier. */
   rim: number;
-  /** Luminance-preserving saturation boost of the backdrop. */
   vibrancy: number;
-  /** 1 = paint the whole capsule flat in the solid surface colour (Pure OLED Black, the app-icon themes): the bulge keeps its shape, no rim or haze. */
+  /** 1 = paint the whole capsule flat in the solid surface colour (Pure OLED Black, matte app-icon themes). */
   pure?: number;
 }
 
 interface GlassOptics {
   tintRgb: [number, number, number];
-  /** Slider range mapped onto the frost curve: the matte theme never gets fully clear. */
   frost: [number, number];
   rim: number;
   refraction: number;
@@ -312,35 +284,25 @@ interface GlassOptics {
 }
 
 const OPTICS: Partial<Record<ThemeId, GlassOptics>> = {
-  "liquid-glass": { tintRgb: [16 / 255, 18 / 255, 24 / 255], frost: [0, 1], rim: 1, refraction: 1, vibrancy: 1.38 },
-  "matte-glass": { tintRgb: [14 / 255, 15 / 255, 20 / 255], frost: [0.45, 1], rim: 0.55, refraction: 0.6, vibrancy: 1.12 },
+  frosted: { tintRgb: [22 / 255, 24 / 255, 30 / 255], frost: [0.35, 1], rim: 0.72, refraction: 0.4, vibrancy: 1.15 },
+  "liquid-glass": { tintRgb: [16 / 255, 18 / 255, 24 / 255], frost: [0, 1], rim: 1, refraction: 0.6, vibrancy: 1.3 },
+  "matte-glass": { tintRgb: [14 / 255, 15 / 255, 20 / 255], frost: [0.45, 1], rim: 0.55, refraction: 0.4, vibrancy: 1.12 },
 };
 
-/** Mirrors `DEFAULT_FROST_LEVEL` in storage/settings.rs: clear enough for the desktop to read through. */
 export const DEFAULT_FROST_LEVEL = 0.2;
 
-/**
- * `level` 0 = ultra-clear optical glass (light blur, strong edge refraction, low tint, bright rim),
- * ~0.2 = the default crystal-clear liquid glass, 1 = deep matte frost (heavy creamy diffusion, rich tint).
- * Blur and tint stay near zero over the clear quarter (tint 0.02–0.06) and low at the midpoint
- * (tint ~0.13, ~10px blur) so windows read through crisply; the frost only builds up past it.
- * Continuous: the blur radius grows exponentially and the pyramid depth is picked so the Kawase
- * offset stays in its artefact-free 1.5–3 half-texel band.
- */
 export function frostPreset(themeId: ThemeId | undefined, level: number | undefined): FrostPreset {
-  const o = OPTICS[themeId ?? "liquid-glass"] ?? (OPTICS["liquid-glass"] as GlassOptics);
+  const o = OPTICS[themeId ?? "frosted"] ?? (OPTICS.frosted as GlassOptics);
   const l = Math.min(1, Math.max(0, typeof level === "number" && Number.isFinite(level) ? level : DEFAULT_FROST_LEVEL));
   const t = o.frost[0] + (o.frost[1] - o.frost[0]) * l;
-  // ~60 % less diffusion over the clear half so desktop detail stays sharp, back to full at deep frost.
   const crisp = 0.4 + 0.6 * t ** 4;
-  // 2 source px floor = one Kawase level at 0.5 px, the sharpest band: ~2.1 (clear) .. ~2.4 (default) .. 168 (deep)
   const radius = 2 + (0.3 + 164 * t ** 3.6) * crisp;
   const levels = Math.min(6, Math.max(2, Math.ceil(Math.log2(radius / 3))));
   return {
     levels,
     offset: radius / 2 ** levels,
     gauss: (1 + 5.5 * t ** 2.5) * crisp,
-    tint: 0.008 + 0.06 * t + 0.447 * t ** 3, // thinner veil over the clear half, same deep-frost ceiling
+    tint: 0.008 + 0.06 * t + 0.447 * t ** 3,
     tintRgb: o.tintRgb,
     refraction: (40 - 18 * t) * o.refraction,
     clarity: 0.9 * (1 - t) ** 1.5,
@@ -349,13 +311,6 @@ export function frostPreset(themeId: ThemeId | undefined, level: number | undefi
   };
 }
 
-/**
- * Adaptive diffusion over bright backdrops. `bright` 0..1 (from the eased luminance behind the pill):
- * clear glass over a white document or web page let the text behind it read through and compete with
- * the dock's own type, so the blur grows by up to ~5 source px there (a deeply frosted preset barely
- * changes). Dark and colourful wallpapers (bright = 0) keep the preset untouched. Same Kawase band rule
- * as `frostPreset`.
- */
 export function brightDiffusion(f: FrostPreset, bright: number): FrostPreset {
   const b = Math.min(1, Math.max(0, bright));
   if (b === 0) return f;

@@ -2,7 +2,7 @@
 // The toast window is click-through except over a card: each card registers a hit region, so the
 // cursor only becomes "solid" while hovering an active toast. Auto-dismiss pauses on hover.
 
-import { CalendarDays, Info, MoonStar, RefreshCcw, Sparkles, TrendingUp, X, type LucideIcon } from "lucide-react";
+import { CalendarDays, Info, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
@@ -17,11 +17,7 @@ const IDLE_CLOSE_MS = 3000;
 
 const KIND: Record<NonNullable<ToastSpec["kind"]>, { icon: LucideIcon; color: string }> = {
   calendar: { icon: CalendarDays, color: "var(--lb-red)" },
-  ai: { icon: Sparkles, color: "#D97757" },
-  revenue: { icon: TrendingUp, color: "var(--lb-green)" },
-  renewal: { icon: RefreshCcw, color: "var(--lb-amber)" },
   system: { icon: Info, color: "var(--lb-accent)" },
-  prayer: { icon: MoonStar, color: "oklch(80% 0.12 85)" },
 };
 
 interface LiveToast extends ToastSpec {
@@ -61,7 +57,6 @@ function ToastCard(props: { toast: LiveToast; fromBelow: boolean; onDismiss: (ke
   const Icon = kind.icon;
 
   const runAction = (action: ToastSpec["action"]) => {
-    if (action?.kind === "open") void ipc.openTarget(action.target).catch(() => undefined);
     if (action?.kind === "window") void ipc.openWindow(action.label);
     onDismiss(toast.key);
   };

@@ -15,7 +15,7 @@ const STOP = new Set(
 const GROUPS: string[][] = [
   ["cacher", "masquer", "disparaitre", "invisible", "hide", "hidden", "autohide", "auto", "retirer", "replier", "enlever", "effacer", "glisser", "vanish", "disappear", "collapse"],
   ["barre", "dock", "bar", "taskbar", "capsule", "pill", "tache", "panneau", "panel", "menu"],
-  ["musique", "media", "lecteur", "chanson", "son", "music", "song", "player", "spotify", "liner", "pochette", "cover", "titre", "morceau", "track", "album", "artiste", "artist", "playlist", "lecture", "play", "pause", "suivant", "precedent", "next", "previous"],
+  ["musique", "media", "lecteur", "chanson", "son", "music", "song", "player", "spotify", "pochette", "cover", "titre", "morceau", "track", "album", "artiste", "artist", "playlist", "lecture", "play", "pause", "suivant", "precedent", "next", "previous"],
   ["transparent", "transparence", "translucide", "clair", "verre", "glass", "frost", "givre", "flou", "blur", "opacite", "opacity", "liquide", "liquid", "vitre", "see", "through"],
   ["couleur", "teinte", "tint", "accent", "color", "colour", "ambiance", "nuance", "palette", "rouge", "bleu", "vert", "violet", "rose", "orange", "red", "blue", "green", "purple", "pink"],
   ["theme", "sombre", "dark", "noir", "black", "blanc", "white", "light", "mode", "style", "apparence", "appearance", "look", "design", "oled", "nuit", "night", "jour", "day"],
@@ -27,12 +27,8 @@ const GROUPS: string[][] = [
   ["notification", "dnd", "deranger", "silence", "toast", "alerte", "alert", "rappel", "reminder", "focus", "concentration", "muet", "notif"],
   ["animation", "genie", "minimiser", "reduire", "minimize", "effet", "effect", "transition", "fenetre", "window", "anime"],
   ["usb", "cle", "disque", "eject", "ejecter", "drive", "stick", "peripherique", "device", "externe", "external", "stockage", "storage"],
-  ["meteo", "weather", "temps", "temperature", "pluie", "soleil", "sun", "rain", "ville", "city", "climat", "prevision", "forecast", "lever", "coucher", "sunrise", "sunset"],
-  ["calendrier", "agenda", "evenement", "reunion", "meeting", "calendar", "rendezvous", "event", "planning", "ics", "outlook", "google", "jour"],
-  ["ia", "ai", "claude", "chatgpt", "gemini", "quota", "usage", "limite", "limit", "openai", "anthropic", "deepseek", "grok", "glm", "token", "credit"],
-  ["cpu", "processeur", "ram", "memoire", "gpu", "performance", "systeme", "system", "monitor", "moniteur", "carte", "graphique", "vram", "coeur", "core", "charge", "load", "utilisation", "ressource", "resource"],
-  ["pressepapiers", "presse", "papiers", "clipboard", "copier", "coller", "copy", "paste", "historique", "history", "copie"],
-  ["priere", "prayer", "mawaqit", "salat", "adhan", "mosquee", "mosque", "islam", "iqama", "fajr", "maghrib"],
+  ["meteo", "soleil", "sun", "lever", "coucher", "sunrise", "sunset"],
+  ["calendrier", "agenda", "evenement", "reunion", "meeting", "calendar", "rendezvous", "event", "planning", "jour"],
   ["volume", "audio", "sound", "hautparleur", "speaker", "micro", "microphone", "casque", "headphone", "sortie", "output", "mixeur", "mixer", "bruit"],
   ["image", "gif", "photo", "banniere", "banner", "cadre", "frame", "picture", "fond", "wallpaper", "discord", "webp", "png"],
   ["arrondi", "coin", "rayon", "radius", "corner", "rond", "round", "courbe"],
@@ -46,12 +42,7 @@ const GROUPS: string[][] = [
   ["bureau", "desktop", "fond", "afficher", "show", "windows"],
   ["recherche", "chercher", "trouver", "search", "find", "rechercher"],
   ["tache", "todo", "liste", "list", "note", "memo", "checklist", "rappel"],
-  ["compte", "account", "connexion", "login", "signin", "identifiant", "cle", "key", "api", "token", "mot", "passe", "password"],
-  ["argent", "revenu", "revenue", "money", "vente", "sale", "stripe", "paiement", "payment", "abonnement", "subscription", "budget", "euro", "dollar", "prix", "price"],
-  ["social", "youtube", "instagram", "tiktok", "twitter", "github", "abonne", "follower", "vue", "view", "gmail", "mail", "email", "leetcode"],
-  ["mise", "jour", "update", "version", "nouveau", "new", "telecharger", "download"],
   ["raccourci", "clavier", "keyboard", "shortcut", "hotkey", "touche", "key"],
-  ["automatisation", "automation", "regle", "rule", "auto", "seuil", "threshold"],
 ];
 
 /** Word -> every word sharing a group with it (« cle » is both a USB stick and an API key). */

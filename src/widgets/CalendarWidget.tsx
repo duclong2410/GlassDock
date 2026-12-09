@@ -5,7 +5,7 @@
 
 import { CalendarDays, ChevronLeft, ChevronRight, Filter, Plus, Trash2, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Popover, WidgetCard, openSettings } from "../components/ui";
+import { Popover, WidgetCard } from "../components/ui";
 import { useI18n } from "../i18n";
 import {
   firstDayOfWeek,
@@ -18,12 +18,10 @@ import {
   startTimeFormatted,
 } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
-import { useNow, usePreview, useProvider } from "../lib/hooks";
-import type { CalendarData, CalendarEvent, WidgetProps } from "../types/lucent";
+import { useLocalEvents, useNow, usePreview } from "../lib/hooks";
+import type { CalendarEvent, WidgetProps } from "../types/lucent";
 import { isRtl } from "../lib/rtl";
 
-/** The backend loads feeds for this many days ahead (providers/ical_parser.rs). */
-const LOADED_DAYS = 14;
 const EVENT_BLUE = "#3B82F6";
 const ALL_DAY_PURPLE = "#8B5CF6";
 
@@ -64,7 +62,7 @@ function calendarColor(name: string | null): string {
   if (n.includes("icloud")) return "#FF453A";
   if (n.includes("outlook") || n.includes("office")) return "#0A84FF";
   if (n.includes("google") || n.includes("gmail")) return EVENT_BLUE;
-  if (n === "lucent") return "#30D158";
+  if (n === "lucent" || n === "lucent safe") return "#30D158";
   const palette = [EVENT_BLUE, ALL_DAY_PURPLE, "#14B8A6", "#F59E0B", "#EC4899"];
   let h = 0;
   for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -151,8 +149,8 @@ function QuickAdd({ day, now }: { day: Date; now: Date }) {
   );
 }
 
-function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; now: Date; onClose: () => void }) {
-  const { configured, now, onClose } = props;
+function MonthCalendar(props: { events: CalendarEvent[]; now: Date; onClose: () => void }) {
+  const { now, onClose } = props;
   const { t, locale } = useI18n();
   const today = startOfDay(now);
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
@@ -165,7 +163,6 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
   const events = props.events.filter((e) => !hidden.includes(e.calendar ?? t("calendar.default")));
   const days = monthGrid(month);
   const dayEvents = eventsOn(events, selected);
-  const beyondLoaded = configured && selected.getTime() >= addDays(today, LOADED_DAYS).getTime();
   const isCurrentMonth = month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
 
   const shiftMonth = (delta: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1));
@@ -330,12 +327,8 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
             <span className="shrink-0 text-[11px] lb-muted">{dayEvents.length === 1 ? t("calendar.oneEvent") : t("calendar.eventCount", { count: dayEvents.length })}</span>
           </div>
           <div className="lb-thin-scroll flex h-[214px] flex-col gap-0.5 overflow-y-auto">
-            {!configured && dayEvents.length === 0 ? (
-              <button className="lb-focus m-1 self-start rounded-full border-none px-2.5 py-1 text-[12px] font-semibold" style={{ background: "var(--lb-card-hover)", color: "var(--lb-accent)" }} onClick={() => openSettings("calendar")}>
-                {t("calendar.addFeed")}
-              </button>
-            ) : dayEvents.length === 0 ? (
-              <div className="px-1 py-1 text-[12px] lb-muted">{beyondLoaded ? t("calendar.outOfRange") : t("calendar.dayEmpty")}</div>
+            {dayEvents.length === 0 ? (
+              <div className="px-1 py-1 text-[12px] lb-muted">{t("calendar.dayEmpty")}</div>
             ) : (
               dayEvents.map((e) => {
                 const color = e.allDay ? ALL_DAY_PURPLE : calendarColor(e.calendar);
@@ -385,12 +378,12 @@ function DayBadge({ now }: { now: Date }) {
 }
 
 function openEvent(event: CalendarEvent) {
-  void ipc.openTarget(event.url ?? "calendar-app");
+  if (!event.url) void ipc.openTarget("calendar-app");
 }
 
 export function CalendarWidget({ span }: WidgetProps) {
   const { t } = useI18n();
-  const view = useProvider<CalendarData>("calendar");
+  const view = useLocalEvents();
   const preview = usePreview();
   // Minute readouts only (countdown, day badge): one tick a minute, aligned, so they still flip on time.
   const nowMs = useNow(60_000);
@@ -398,16 +391,16 @@ export function CalendarWidget({ span }: WidgetProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
-  const events = (view.data?.events ?? []).filter((e) => new Date(e.end).getTime() > nowMs);
+  const events = view.events.filter((e) => new Date(e.end).getTime() > nowMs);
   const next = events.find((e) => !e.allDay) ?? events[0];
 
   let body;
-  if (!view.data) {
+  if (view.loading && view.events.length === 0) {
     body = (
       <div className="min-w-0 flex-1 leading-tight">
         <div className="truncate font-semibold">{formatLongDate(now)}</div>
-        <div className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }} title={view.error ?? undefined}>
-          {view.status === "loading" ? t("common.loading") : view.status === "error" ? view.error : t("calendar.addFeed")}
+        <div className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
+          {t("common.loading")}
         </div>
       </div>
     );
@@ -454,7 +447,7 @@ export function CalendarWidget({ span }: WidgetProps) {
         {body}
       </WidgetCard>
       <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={640} testId="calendar-popover">
-        <MonthCalendar events={view.data?.events ?? []} configured={Boolean(view.data)} now={now} onClose={() => setOpen(false)} />
+        <MonthCalendar events={view.events} now={now} onClose={() => setOpen(false)} />
       </Popover>
     </>
   );

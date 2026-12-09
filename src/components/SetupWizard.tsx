@@ -5,14 +5,14 @@
 // until a language is picked, then follows it (French fully; the other languages fall back to English
 // for these strings). « Get Started » saves `hasCompletedSetup`; closing early brings it back next launch.
 
-import { AppWindow, Gamepad2, Menu } from "lucide-react";
+import { AppWindow, Gamepad2 } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
 import { APP_ICON_THEMES, appIconUrl, SIZES, SIZE_ORDER, THEMES } from "../engine/ThemeEngine";
 import { I18nProvider, LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { ipc } from "../lib/ipc";
-import type { Language, Settings, WindowAnimationStyle } from "../types/lucent";
+import type { Language, Settings, ThemeId, WindowAnimationStyle } from "../types/lucent";
 
 const STEPS = 4;
 const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "nl", "it", "ru", "tr", "ar", "fa", "ja", "ko", "zh"];
@@ -80,7 +80,7 @@ function Wizard({ s, onLanguage }: { s: Settings; onLanguage: (id: Language) => 
         <header data-tauri-drag-region className="flex items-center gap-2">
           <img src={appIconUrl(s.theme)} alt="" width={24} height={24} className="rounded-[7px]" draggable={false} />
           <span data-tauri-drag-region className="flex-1 text-[14px] font-bold tracking-tight">
-            Lucent
+            Lucent Safe Edition
           </span>
           <span className="text-[11.5px] font-semibold tabular-nums lb-muted">
             {step + 1} / {STEPS}
@@ -163,10 +163,12 @@ export function TintDrop({ colors, size = 32 }: { colors: string[]; size?: numbe
 
 /** The Lucent colour themes (the app icon tiles): the card, the dock, its menus, Settings and the app icon take the pick. */
 function StyleSlide({ s }: { s: Settings }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
+  const pickOrder: ThemeId[] = ["frosted", "liquid-glass", "matte-glass", ...APP_ICON_THEMES.filter((id) => id !== "black")];
   return (
     <div role="radiogroup" aria-label={t("setup.style.title")} className="grid grid-cols-3 gap-2.5">
-      {APP_ICON_THEMES.filter((id) => id !== "black").map((id) => (
+      {pickOrder.map((id) => (
         <button
           key={id}
           role="radio"
@@ -174,11 +176,11 @@ function StyleSlide({ s }: { s: Settings }) {
           className="lgw-choice lb-focus flex min-w-0 items-center gap-3 rounded-[18px] p-2 pe-3 text-start"
           onClick={() => save((x) => ({ ...x, theme: id }))}
         >
-          {/* The real app icon of that theme on its own tile colour. */}
+          {/* The real app icon of that theme (or glass swatch) on its surface. */}
           <span aria-hidden="true" className="shrink-0 rounded-[12px] p-1" style={{ background: THEMES[id].surface }}>
             <img src={appIconUrl(id)} alt="" width={32} height={32} className="block rounded-[8px]" draggable={false} />
           </span>
-          <span className="truncate text-[13px] font-semibold">{t(`theme.${id}.name`)}</span>
+          <span className="truncate text-[13px] font-semibold">{i18n.td(`theme.${id}.name`, id === "frosted" ? "Frosted" : id)}</span>
         </button>
       ))}
     </div>
@@ -220,20 +222,6 @@ function DockSlide({ s }: { s: Settings }) {
           onChange={(v) => save((x) => ({ ...x, hideOnFullscreen: v }))}
         />
       </div>
-      <div className="lgw-choice mt-3 flex items-center gap-4 rounded-[20px] px-4 py-3.5">
-        <div className="min-w-0 flex-1">
-          <div className="text-[13.5px] font-semibold">{t("settings.winKeyMenu")}</div>
-          <div className="mt-0.5 text-[11.5px] lb-muted">{t("settings.winKeyMenuHint")}</div>
-        </div>
-        <LiquidGlassToggle
-          size={34}
-          label={t("settings.winKeyMenu")}
-          checked={s.winKeyMenu === true}
-          iconOff={<Menu strokeWidth={2.6} />}
-          iconOn={<Menu strokeWidth={2.6} />}
-          onChange={(v) => save((x) => ({ ...x, winKeyMenu: v, winKeySearch: v ? false : x.winKeySearch }))}
-        />
-      </div>
     </>
   );
 }
@@ -246,12 +234,12 @@ export function MotionPresets({ s, withNone = false }: { s: Settings; withNone?:
   const ids: WindowAnimationStyle[] = withNone ? [...MOTIONS, "none"] : MOTIONS;
   const pick = (id: WindowAnimationStyle) => {
     setPlay((n) => n + 1);
-    save((x) => ({ ...x, macosWindowAnimation: true, windowAnimationStyle: id }));
+    save((x) => ({ ...x, windowAnimationEnabled: id !== "none", windowAnimationStyle: id }));
   };
   return (
-    <div role="radiogroup" aria-label={t("settings.windowAnimationStyle")} className={`grid gap-2.5 ${withNone ? "grid-cols-5" : "grid-cols-4"}`} style={{ opacity: s.macosWindowAnimation ? 1 : 0.55 }}>
+    <div role="radiogroup" aria-label={t("settings.windowAnimationStyle")} className={`grid gap-2.5 ${withNone ? "grid-cols-5" : "grid-cols-4"}`} style={{ opacity: s.windowAnimationEnabled ? 1 : 0.55 }}>
       {ids.map((id) => {
-        const active = s.macosWindowAnimation && s.windowAnimationStyle === id;
+        const active = s.windowAnimationEnabled && s.windowAnimationStyle === id;
         return (
           <button key={id} role="radio" aria-checked={active} title={t(`anim.${id}.desc`)} className="lgw-choice lb-focus flex min-w-0 flex-col gap-2 rounded-[18px] p-2 text-start" onClick={() => pick(id)}>
             {/* Remounted per click so the preview replays from the start. */}
@@ -272,7 +260,7 @@ export function MotionPresets({ s, withNone = false }: { s: Settings; withNone?:
 
 function MotionSlide({ s }: { s: Settings }) {
   const { t } = useI18n();
-  const on = s.macosWindowAnimation && s.windowAnimationStyle !== "none";
+  const on = s.windowAnimationEnabled && s.windowAnimationStyle !== "none";
   return (
     <>
       <div className="lgw-choice flex items-center gap-4 rounded-[20px] px-4 py-3">
@@ -286,7 +274,7 @@ function MotionSlide({ s }: { s: Settings }) {
           checked={on}
           iconOff={<AppWindow strokeWidth={2.6} />}
           iconOn={<AppWindow strokeWidth={2.6} />}
-          onChange={(v) => save((x) => ({ ...x, macosWindowAnimation: v, windowAnimationStyle: v && x.windowAnimationStyle === "none" ? "genie" : x.windowAnimationStyle }))}
+          onChange={(v) => save((x) => ({ ...x, windowAnimationEnabled: v, windowAnimationStyle: v && x.windowAnimationStyle === "none" ? "genie" : x.windowAnimationStyle }))}
         />
       </div>
       <div className="mt-3">

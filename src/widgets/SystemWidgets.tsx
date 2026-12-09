@@ -302,34 +302,6 @@ function MonitorBlock(props: { icon: LucideIcon; color: string; title: string; v
 
 const CHART_W = 168;
 
-/** « Libérer la RAM »: trims other apps' working sets (not the foreground app); shows what was freed. */
-function ClearRamButton() {
-  const { t } = useI18n();
-  const [state, setState] = useState<"idle" | "busy" | number>("idle");
-  useEffect(() => {
-    if (typeof state !== "number") return;
-    const timer = window.setTimeout(() => setState("idle"), 4000);
-    return () => window.clearTimeout(timer);
-  }, [state]);
-  const run = () => {
-    setState("busy");
-    void ipc.clearRam().then((bytes) => setState(bytes), () => setState("idle"));
-  };
-  return (
-    <button
-      type="button"
-      data-testid="clear-ram"
-      disabled={state === "busy"}
-      onClick={run}
-      className="ms-auto shrink-0 rounded-[6px] px-2 py-0.5 text-[10.5px] font-semibold disabled:opacity-60"
-      style={{ background: "var(--lb-track)", color: "var(--lb-text)" }}
-      aria-live="polite"
-    >
-      {state === "busy" ? t("monitor.clearing") : typeof state === "number" ? t("monitor.cleared", { size: formatGb(state / GIB) }) : t("monitor.clearRam")}
-    </button>
-  );
-}
-
 /** « Moniteur système »: the last minute of telemetry plus a 2 s details snapshot. */
 function SystemMonitorPanel({ history, open }: { history: TelemetrySample[]; open: boolean }) {
   const { t } = useI18n();
@@ -360,7 +332,6 @@ function SystemMonitorPanel({ history, open }: { history: TelemetrySample[]; ope
           <Sparkline values={series((s) => s.ramUsedGb)} width={CHART_W} height={34} color="var(--lb-purple)" max={last.ramTotalGb} />
           <div className="mt-1.5 flex items-center gap-2 text-[10.5px] tabular-nums lb-faint">
             <span>{formatPercent(last.ramPercent)}</span>
-            <ClearRamButton />
           </div>
         </MonitorBlock>
         {last.gpuPercent !== null && (

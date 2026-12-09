@@ -5,7 +5,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "motion": "vite --port 5174 --strictPort false --open /?window=motion",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
@@ -13,7 +12,6 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-opener": "^2",
     "lucide-react": "^1.72.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

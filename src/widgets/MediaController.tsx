@@ -1,6 +1,4 @@
 // Windows SMTC "Now Playing": album art, two-line metadata, prev / play-pause / next.
-// Liner (tryliner.fun) is prioritized by the backend; when it is the source the card shows a
-// subtle "Liner" pill and the artwork focuses the player window (or launches it).
 // With artwork the cover fills the whole tile edge to edge (iOS Now Playing): a 350 ms crossfade +
 // zoom between tracks, a multi-stop scrim and text shadows keep the controls readable on any cover.
 // A seek bar runs along the bottom edge (2x1 / 3x1, players that report a timeline), and the wheel
@@ -296,24 +294,6 @@ function VolumeBadge({ badge }: { badge: { name: string; volume: number } | null
   );
 }
 
-function LinerPill() {
-  return (
-    <span
-      data-testid="liner-pill"
-      className="shrink-0 rounded-full px-1.5 font-semibold uppercase tracking-wide"
-      style={{
-        fontSize: "calc(var(--lb-small) - 2px)",
-        lineHeight: "1.55",
-        color: "var(--lb-text)",
-        background: "color-mix(in srgb, var(--lb-accent) 30%, transparent)",
-        boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--lb-accent) 55%, transparent)",
-      }}
-    >
-      Liner
-    </span>
-  );
-}
-
 /** Full-bleed artwork: each new cover crossfades in over the previous one, which is then dropped. */
 function CoverArt({ src }: { src: string }) {
   const [layers, setLayers] = useState([{ src, key: 0 }]);
@@ -343,8 +323,6 @@ export function MediaController({ span }: WidgetProps) {
   const { onWheel, badge } = useSourceVolume(media, setError);
   const playing = media.status === "Playing";
   const idle = !media.available || !media.title;
-  // Idle: the artwork launches Liner. Playing: a click on the tile opens the large-cover flyout.
-  const artOpensLiner = !preview && idle;
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
   const toggle = preview ? undefined : () => setOpen((o) => !o);
@@ -365,33 +343,13 @@ export function MediaController({ span }: WidgetProps) {
     ipc.mediaCommand(action).catch((e) => setError(errorMessage(e)));
   };
 
-  const openLiner = () => {
-    setError(null);
-    // "Liner is not installed" is expected for people who use another player: stay quiet.
-    ipc.mediaOpenSource().catch((e) => media.isLiner && setError(errorMessage(e)));
-  };
-
   const artInner = media.thumbnail ? (
     <img src={media.thumbnail} alt="" className="h-full w-full object-cover" draggable={false} />
   ) : (
     <Music size={16} className="lb-muted" />
   );
   const artClass = "flex aspect-square h-[calc(100%-8px)] shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-none p-0";
-  const art = artOpensLiner ? (
-    <button
-      data-no-drag
-      className={`${artClass} lb-focus`}
-      style={{ background: "var(--lb-card-hover)" }}
-      title={media.isLiner ? t("media.showLiner") : t("media.openLiner")}
-      aria-label={media.isLiner ? t("media.showLiner") : t("media.openLiner")}
-      onClick={(e) => {
-        e.stopPropagation();
-        openLiner();
-      }}
-    >
-      {artInner}
-    </button>
-  ) : (
+  const art = (
     <div className={artClass} style={{ background: "var(--lb-card-hover)" }}>
       {artInner}
     </div>
@@ -471,7 +429,6 @@ export function MediaController({ span }: WidgetProps) {
       <div className="truncate font-semibold">{media.title}</div>
       <div className="flex min-w-0 items-center gap-1" style={{ fontSize: "var(--lb-small)" }}>
         <span className="truncate lb-muted">{secondLine}</span>
-        {media.isLiner && span !== "1x1" && <LinerPill />}
       </div>
     </div>
   );
@@ -499,11 +456,6 @@ export function MediaController({ span }: WidgetProps) {
           <SkipForward size={18} fill="currentColor" />
         </button>
       </div>
-      {media.isLiner && (
-        <button className="lb-icon-btn lb-focus mt-3 h-8 w-full text-[12px] font-semibold" style={{ background: "var(--lb-track)" }} onClick={openLiner}>
-          {t("media.showLiner")}
-        </button>
-      )}
       <button className="lb-icon-btn lb-focus mt-2 flex h-8 w-full items-center justify-center gap-1.5 text-[12px] font-semibold" style={{ background: "var(--lb-track)" }} onClick={detach}>
         <PictureInPicture2 size={13} strokeWidth={2.4} /> {t("media.detach")}
       </button>
@@ -516,18 +468,7 @@ export function MediaController({ span }: WidgetProps) {
       <WidgetCard span={span} title={title} onWheel={onWheel} onClick={toggle} cardRef={cardRef} padded={false} className="lb-media-cover cursor-pointer ps-3 pe-2">
         <CoverArt src={media.thumbnail} />
         <div aria-hidden className="lb-cover-scrim" />
-        {artOpensLiner && (
-          <button
-            className="lb-cover-hit lb-focus"
-            title={media.isLiner ? t("media.showLiner") : t("media.openLiner")}
-            aria-label={media.isLiner ? t("media.showLiner") : t("media.openLiner")}
-            onClick={(e) => {
-              e.stopPropagation();
-              openLiner();
-            }}
-          />
-        )}
-        {/* Clicks fall through to the artwork button except on the transport controls. */}
+        {/* Clicks fall through to the artwork except on the transport controls. */}
         <div className={`pointer-events-none relative flex h-full w-full min-w-0 items-center gap-2${aboveSeek}`}>
           {meta}
           {transport}

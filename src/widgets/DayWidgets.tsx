@@ -2,12 +2,12 @@
 // du soleil » (computed on this PC from the weather location: providers/sun.rs, no network).
 
 import { Moon, Sun, Sunrise, Sunset } from "lucide-react";
-import { openSettings, WidgetCard } from "../components/ui";
+import { WidgetCard } from "../components/ui";
 import { useI18n } from "../i18n";
 import { clamp, formatCountdown, formatDuration, formatHour, formatTime } from "../lib/format";
-import { useNow, usePolled, usePreview, useProvider } from "../lib/hooks";
+import { useLocalEvents, useNow, usePolled, usePreview } from "../lib/hooks";
 import { ipc } from "../lib/ipc";
-import type { CalendarData, CalendarEvent, SunTimes, WidgetProps } from "../types/lucent";
+import type { CalendarEvent, SunTimes, WidgetProps } from "../types/lucent";
 
 const HOUR = 3_600_000;
 
@@ -30,13 +30,13 @@ function timelineWindow(dayStart: number, events: { start: number; end: number }
 
 export function DayTimelineWidget({ span }: WidgetProps) {
   const { t } = useI18n();
-  const view = useProvider<CalendarData>("calendar");
+  const view = useLocalEvents();
   const nowMs = useNow(60_000); // minute countdown; aligned ticks flip it on time
   const now = new Date(nowMs);
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const dayEnd = dayStart + 24 * HOUR;
 
-  const all = view.data?.events ?? [];
+  const all = view.events;
   const today = all
     .filter((e: CalendarEvent) => !e.allDay)
     .map((e) => ({ e, start: new Date(e.start).getTime(), end: new Date(e.end).getTime() }))
@@ -50,7 +50,7 @@ export function DayTimelineWidget({ span }: WidgetProps) {
   const next = today.find((x) => x.start > nowMs);
   const title = (x: { e: CalendarEvent }) => (view.isSample ? t("toast.test.sampleMeeting") : x.e.title);
   let headline: string;
-  if (!view.data) headline = view.status === "loading" ? t("common.loading") : t("timeline.connect");
+  if (view.loading && all.length === 0) headline = t("common.loading");
   else if (current) headline = t("timeline.now", { title: title(current) });
   else if (next) headline = `${title(next)} · ${formatCountdown((next.start - nowMs) / 60_000)}`;
   else headline = t("timeline.free");
@@ -61,7 +61,7 @@ export function DayTimelineWidget({ span }: WidgetProps) {
   for (let h = Math.ceil(from / step) * step; h <= to; h += step) ticks.push(h);
 
   return (
-    <WidgetCard span={span} title={headline} onClick={view.data ? undefined : () => openSettings("calendar")} className={view.data ? "" : "cursor-pointer"}>
+    <WidgetCard span={span} title={headline}>
       <div className="flex w-full min-w-0 flex-col justify-center gap-1">
         <div className="flex min-w-0 items-baseline gap-1.5 leading-tight">
           <span className="truncate font-semibold" style={{ fontSize: "var(--lb-small)" }}>{headline}</span>

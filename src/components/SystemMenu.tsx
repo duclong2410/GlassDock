@@ -7,7 +7,6 @@
 import {
   ArrowLeft,
   Bluetooth,
-  ImagePlus,
   ChevronRight,
   LayoutGrid,
   EthernetPort,
@@ -22,7 +21,6 @@ import {
   Mouse,
   Plus,
   RefreshCw,
-  ScreenShare,
   Smartphone,
   WifiHigh,
   WifiLow,
@@ -34,7 +32,6 @@ import {
   RotateCcw,
   Search,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   User,
   Wifi,
@@ -42,21 +39,16 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { AppIcon } from "./AppIcon";
-import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
-import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { acquireWinKey, canElevate, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
-import { uninstallItem } from "../lib/uninstall";
+import { errorMessage, ipc } from "../lib/ipc";
 import { useRadios } from "../widgets/SystemWidgets";
-import { EXTENSIONS, StillFrame, mayAnimate } from "../widgets/MediaFrameWidget";
 import { useHub } from "../engine/DataHub";
 import { clamp } from "../lib/format";
-import { APP_ICON_THEMES, appCapsuleUrl, appIconUrl, ICON_TILE_BACKGROUND, THEMES } from "../engine/ThemeEngine";
+import { APP_ICON_THEMES, appCapsuleUrl, appIconUrl, ICON_TILE_BACKGROUND } from "../engine/ThemeEngine";
 import type { AppHit, BtDevice, ThemeId, WifiNetwork } from "../types/lucent";
 
 /** Icons share one stroke weight across the button and the menu. */
@@ -112,7 +104,7 @@ export function BrandGlyph() {
 }
 
 /** One app in the « Épinglé » grid / search results: icon over a two-line-max name, like Start. */
-function AppCell({ name, iconKey, onClick, onContextMenu, active, testId }: { name: string; iconKey: string; onClick: (e: React.MouseEvent) => void; onContextMenu: (e: React.MouseEvent) => void; active?: boolean; testId: string }) {
+function AppCell({ name, iconKey, onClick, active, testId }: { name: string; iconKey: string; onClick: (e: React.MouseEvent) => void; active?: boolean; testId: string }) {
   return (
     <button
       data-testid={testId}
@@ -121,7 +113,6 @@ function AppCell({ name, iconKey, onClick, onContextMenu, active, testId }: { na
       className="lb-row lb-focus flex min-w-0 flex-col items-center gap-1.5 border-none bg-transparent px-1 pb-1.5 pt-2.5"
       style={{ borderRadius: INNER, color: "var(--lb-text)" }}
       onClick={onClick}
-      onContextMenu={onContextMenu}
     >
       <AppIcon iconKey={iconKey} size={30} />
       <span className="line-clamp-2 w-full text-center text-[11px] leading-tight">{name}</span>
@@ -477,7 +468,6 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const [results, setResults] = useState<AppHit[]>([]);
   const [pinned, setPinned] = useState<{ name: string; path: string; iconKey: string }[]>([]);
   const [userName, setUserName] = useState("");
-  const [cellMenu, setCellMenu] = useState<{ x: number; y: number; path: string; name: string } | null>(null);
   const firstRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -597,19 +587,13 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
     );
   }
 
-  /** `admin`: Ctrl+Shift+click / Ctrl+Shift+Enter or the right-click menu, as on Start. */
-  const launch = (path: string, admin = false) => {
+  const launch = (path: string) => {
     onClose();
-    (admin && canElevate(path) ? ipc.launchAppAdmin(path) : ipc.launchApp(path)).catch((err) => void ipc.pushToast({ id: `launch-${path}`, kind: "system", title: t("sysmenu.failed", { action: path }), subtitle: errorMessage(err) }));
+    ipc.launchApp(path).catch((err) => void ipc.pushToast({ id: `launch-${path}`, kind: "system", title: t("sysmenu.failed", { action: path }), subtitle: errorMessage(err) }));
   };
   const hits = query.trim() ? results : null;
-  const cellProps = (path: string, name: string) => ({
-    onClick: (e: React.MouseEvent) => launch(path, e.ctrlKey && e.shiftKey),
-    onContextMenu: (e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setCellMenu({ x: e.clientX, y: e.clientY, path, name });
-    },
+  const cellProps = (path: string) => ({
+    onClick: () => launch(path),
   });
 
   return (
@@ -628,7 +612,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           style={{ color: "var(--lb-text)" }}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && hits?.[0]) launch(hits[0].path, e.ctrlKey && e.shiftKey);
+            if (e.key === "Enter" && hits?.[0]) launch(hits[0].path);
             if (e.key === "Escape" && query) {
               e.preventDefault();
               e.stopPropagation();
@@ -643,24 +627,12 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       </div>
       <div className="grid min-h-[150px] grid-cols-6 content-start gap-1" role="list">
         {hits
-          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} {...cellProps(hit.path, hit.name)} />)
-          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} {...cellProps(app.path, app.name)} />)}
+          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} {...cellProps(hit.path)} />)
+          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} {...cellProps(app.path)} />)}
         {(hits ? hits.length === 0 : pinned.length === 0) && (
           <div className="col-span-6 px-2 py-6 text-center text-[12px] lb-muted">{hits ? t("search.noResults") : t("sysmenu.noPins")}</div>
         )}
       </div>
-      {cellMenu && (
-        <ContextMenu
-          x={cellMenu.x}
-          y={cellMenu.y}
-          preferUp={false}
-          onClose={() => setCellMenu(null)}
-          items={[
-            { id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !canElevate(cellMenu.path), onSelect: () => launch(cellMenu.path, true) },
-            uninstallItem(cellMenu.path, cellMenu.name, (message) => void ipc.pushToast({ id: `uninstall-${cellMenu.path}`, kind: "system", title: message }), onClose),
-          ]}
-        />
-      )}
 
       {/* Options, each with the liquid glass switch (two columns, so the menu still fits above the dock). */}
       <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label={t("sysmenu.appearance")}>
@@ -684,7 +656,6 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
         <OptionRow testId="sysmenu-ambiance" icon={Music2} label={t("sysmenu.ambiance")} title={t("sysmenu.ambianceHint")} checked={settings?.musicAmbiance ?? false} onClick={() => void patchSettings((x) => ({ ...x, musicAmbiance: !x.musicAmbiance }))} />
         <OptionRow testId="sysmenu-dnd" icon={Moon} label={t("sysmenu.dnd")} title={t("sysmenu.dndHint")} checked={settings?.doNotDisturb ?? false} onClick={() => void patchSettings((x) => ({ ...x, doNotDisturb: !x.doNotDisturb }))} />
         <OptionRow testId="sysmenu-bulge" icon={Droplets} label={t("sysmenu.bulge")} title={t("sysmenu.bulgeHint")} checked={settings?.glassBulge ?? true} onClick={() => void patchSettings((x) => ({ ...x, glassBulge: !(x.glassBulge ?? true) }))} />
-        <OptionRow testId="sysmenu-capture" icon={ScreenShare} label={t("sysmenu.captureVisible")} title={t("sysmenu.captureVisibleHint")} checked={settings?.captureVisible ?? false} onClick={() => void patchSettings((x) => ({ ...x, captureVisible: !x.captureVisible }))} />
         <OptionRow testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} title={t("sysmenu.windowsSettings")} onClick={() => settingsPage("ms-settings:")} />
       </div>
 
@@ -749,82 +720,16 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * Real glass under the Start menu (glass themes): the backend captures the desktop behind the card (the
- * panel region Settings uses; Settings keeps it while open) and this paints it blurred, saturated and
- * dimmed by its luminance, under a light sheen and the specular rim. Until a frame lands (or without
- * capture) the card keeps its frosted `--lb-menu` surface.
- */
-function MenuGlass() {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [state, setState] = useState<BackdropState>("pending");
-  useEffect(() => {
-    const card = ref.current?.parentElement;
-    if (!card) return;
-    let timer = 0;
-    const send = () => {
-      window.clearTimeout(timer);
-      // After the liquid opening (440 ms): the card is scaled while it plays.
-      timer = window.setTimeout(() => {
-        const r = card.getBoundingClientRect();
-        if (!isExtraDock) void ipc.setMenuBackdrop([r.left, r.top, r.width, r.height]).catch(() => undefined);
-      }, 480);
-    };
-    const observer = new ResizeObserver(send);
-    observer.observe(card);
-    send();
-    return () => {
-      window.clearTimeout(timer);
-      observer.disconnect();
-      void ipc.setMenuBackdrop(null).catch(() => undefined);
-    };
-  }, []);
-  return (
-    <div
-      ref={ref}
-      aria-hidden
-      data-state={state}
-      className="lb-menu-glass lb-glass-rim pointer-events-none overflow-hidden"
-      // Inline: `.lb-glass-rim` sets `position: relative`, which would collapse the layer to 0 px.
-      style={{ position: "absolute", inset: 0, borderRadius: RADIUS }}
-    >
-      <PanelBackdrop onState={setState} />
-      <div className="lb-menu-glass-veil absolute inset-0" />
-    </div>
-  );
-}
-
-/** Natural width / height of `url` (null until loaded, or with no url); the decoded picture is dropped at once. */
 export function WindowsButton() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
   const settings = useSettings();
-  const glass = settings ? (THEMES[settings.theme]?.usesGlassShader ?? false) && !settings.clearMode : false;
-  const winKey = settings?.winKeyMenu === true && !isExtraDock;
-  // « La touche Windows ouvre le menu Lucent »: every lone Win press toggles this menu like Start (the backend
-  // already brought the dock to the front, so the search box gets the caret). It flips the real open state, so a
-  // menu closed by a click outside or Esc opens again on the next press. Windows Start never opens from a lone press.
-  useEffect(() => (winKey ? acquireWinKey() : undefined), [winKey]);
-  useEffect(() => (winKey ? subscribe("winkey:press", () => setOpen((o) => !o)) : undefined), [winKey]);
 
-  // Custom picture (right-click menu): a GIF / PNG / JPG / WebP stored like the Image Frame widget's
-  // (`widget_media`, served by wgmedia://, settings keep only the file name). Square tile or a wide banner.
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [hover, setHover] = useState(false);
-  const fileRef = useRef<HTMLInputElement | null>(null);
   const position = useHub((s) => s.position);
-  const hidden = useHub((s) => s.fullscreen);
-  const image = settings?.startButtonImagePath ?? null;
-  const url = image ? convertFileSrc(image, "wgmedia") : null;
   const sideDock = position === "left" || position === "right";
-  // No custom picture: on an app-icon theme (beige, obsidian … cerulean) the icon of that colour, its tile matching the
-  // bar; on the other themes the monochrome BrandGlyph that follows the text colour.
   const iconTheme = APP_ICON_THEMES.includes(settings?.theme as ThemeId) ? settings?.theme : null;
-  const shown = url ?? (iconTheme ? appIconUrl(iconTheme) : null);
-  const fit = settings?.startButtonFit === "contain" ? "contain" : "cover";
-  // App-icon theme: the button is the icon's tile (CSS, so it stretches when the button is widened) with the capsule
-  // centred at its own size; the tile's corners are the icon's, 22 % of its height.
+  const shown = iconTheme ? appIconUrl(iconTheme) : null;
   const iconTile = {
     background: ICON_TILE_BACKGROUND,
     borderColor: "transparent",
@@ -857,30 +762,6 @@ export function WindowsButton() {
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
   };
-  const eco = settings?.ecoMode === true;
-
-  const fail = (message: string) =>
-    void ipc.pushToast({ id: "start-button-image", kind: "system", title: t("startbtn.change"), subtitle: message }).catch(() => undefined);
-  const upload = async (file: File) => {
-    const ext = EXTENSIONS[file.type];
-    if (!ext) return fail(t("frame.badType"));
-    try {
-      const name = await ipc.mediaFrameSave(new Uint8Array(await file.arrayBuffer()), ext, image);
-      await patchSettings((s) => ({ ...s, startButtonImagePath: name }));
-    } catch (e) {
-      fail(errorMessage(e));
-    }
-  };
-  const reset = () => {
-    if (image) void ipc.mediaFrameDelete(image).catch(() => undefined);
-    void patchSettings((s) => ({ ...s, startButtonImagePath: null }));
-  };
-  const menuItems: MenuItem[] = [
-    { id: "image", label: t("startbtn.change"), icon: ImagePlus, onSelect: () => fileRef.current?.click() },
-    { id: "cover", label: t("frame.cover"), checked: shown !== null && fit === "cover", disabled: !shown, separatorBefore: true, onSelect: () => void patchSettings((s) => ({ ...s, startButtonFit: "cover" })) },
-    { id: "contain", label: t("frame.contain"), checked: shown !== null && fit === "contain", disabled: !shown, onSelect: () => void patchSettings((s) => ({ ...s, startButtonFit: "contain" })) },
-    ...(url ? [{ id: "reset", label: t("startbtn.reset"), icon: RotateCcw, separatorBefore: true, onSelect: reset }] : []),
-  ];
 
   return (
     <>
@@ -889,54 +770,27 @@ export function WindowsButton() {
         data-testid="windows-button"
         data-no-drag
         className={`lb-winbtn lb-focus flex shrink-0 items-center justify-center${shown ? " overflow-hidden" : ""}`}
-        style={{ ...(ratio !== 1 ? { width: `calc((var(--lb-height) - 2 * var(--lb-padding) - 2px) * ${ratio})` } : null), ...(shown && !url ? iconTile : null) }}
+        style={{ ...(ratio !== 1 ? { width: `calc((var(--lb-height) - 2 * var(--lb-padding) - 2px) * ${ratio})` } : null), ...(shown ? iconTile : null) }}
         title={t("sysmenu.button")}
         aria-label={t("sysmenu.button")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        onContextMenu={(e) => {
-          // The Start button's own menu, not the dock's.
-          e.preventDefault();
-          e.stopPropagation();
-          setMenu({ x: e.clientX, y: e.clientY });
-        }}
-        onPointerEnter={() => setHover(true)}
-        onPointerLeave={() => setHover(false)}
       >
         {!shown ? (
           // The mark keeps its square-tile size when the button is stretched.
           <span className="flex aspect-square h-full shrink-0 items-center justify-center">
             <BrandGlyph />
           </span>
-        ) : !url ? (
-          <img src={appCapsuleUrl(iconTheme ?? undefined)} alt="" draggable={false} className="aspect-square h-full shrink-0" />
-        ) : hidden ? null : eco && !hover && mayAnimate(shown) ? (
-          // « Mode économie »: an animated picture plays only under the pointer, like the Image Frame.
-          <StillFrame url={shown} fit={fit} ratio={ratio} />
         ) : (
-          <img src={shown} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ objectFit: fit, padding: fit === "contain" ? 3 : 0 }} />
+          <img src={appCapsuleUrl(iconTheme ?? undefined)} alt="" draggable={false} className="aspect-square h-full shrink-0" />
         )}
         {!sideDock && (
           // Drag this edge to widen / narrow the button, like resizing a widget.
           <span aria-hidden className="lb-winbtn-grip" onPointerDown={startDrag} onClick={(e) => e.stopPropagation()} />
         )}
       </button>
-      {/* Outside the menu: the file dialog blurs the dock, which closes the menu before the input's change event. */}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/gif,image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) void upload(file);
-        }}
-      />
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} preferUp={position === "bottom"} onClose={() => setMenu(null)} />}
       <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={MENU_WIDTH} surface={SURFACE} testId="system-menu-popover">
-        {glass && <MenuGlass />}
         <div className="relative">
           <SystemMenuBody onClose={() => setOpen(false)} />
         </div>

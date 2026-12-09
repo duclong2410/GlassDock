@@ -10,19 +10,19 @@
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow as AppWindowIcon, Clock, FolderOpen, OctagonX, Pin, PinOff, Plus, ShieldCheck, UserRound, VolumeX, X } from "lucide-react";
+import { AppWindow as AppWindowIcon, FolderOpen, Pin, PinOff, Plus, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
 import { WindowPreviewCard } from "../components/WindowPreviewCard";
 import { getHub, useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
-import { canElevate, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
+import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { patchSettings, usePreview, useSettings } from "../lib/hooks";
 import { exeKey, moveId, orderApps, stepVolume } from "../lib/dockApps";
 import { pushDragCapture } from "../lib/hitRegions";
 import { isRtl } from "../lib/rtl";
-import type { AppAudio, AppEntry, BrowserProfile, RecentItem, WidgetProps } from "../types/lucent";
+import type { AppAudio, AppEntry, WidgetProps } from "../types/lucent";
 
 /** Successful icons only; misses are retried (the backend may be busy or the file still loading). */
 const iconCache = new Map<string, string>();
@@ -136,8 +136,6 @@ function AppButton(props: {
   const icon = useIcon(app.iconKey);
   const [menu, setMenu] = useState(false);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
-  const [recent, setRecent] = useState<RecentItem[]>([]);
-  const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const ref = useRef<HTMLButtonElement | null>(null);
   const running = app.windows.length > 0;
   const allMinimized = running && app.windows.every((w) => w.isMinimized);
@@ -179,15 +177,8 @@ function AppButton(props: {
   };
   const activate = (hwnd: number) =>
     void iconRect()
-      .then((rect) => ipc.activateWindow(hwnd, getHub().settings?.macosWindowAnimation === false ? undefined : rect))
+      .then((rect) => ipc.activateWindow(hwnd, getHub().settings?.windowAnimationEnabled ? rect : undefined))
       .catch((e) => onError(errorMessage(e)));
-
-  // The click minimizes when this window is in front: its genie snapshot starts on the press.
-  const press = () => {
-    if (app.windows.length === 1 && !app.windows[0].isMinimized && getHub().settings?.macosWindowAnimation !== false) {
-      void ipc.geniePrepare(app.windows[0].hwnd).catch(() => undefined);
-    }
-  };
 
   // Wheel: this app's own mixer volume. A stopped app keeps the dock's horizontal scroll.
   const [chip, setChip] = useState<number | "none" | null>(null);
@@ -226,52 +217,15 @@ function AppButton(props: {
 
   const pinned = app.pinnedPath !== null;
   const target = app.launchPath;
-  const elevatable = !!target && canElevate(target, app.exePath);
-  const openProfile = (dir: string | null) => target && ipc.launchBrowserProfile(target, dir).catch((e) => onError(errorMessage(e)));
   const ctxItems: MenuItem[] = [
     { id: "open", label: running ? t("apps.newWindow") : t("apps.open"), icon: AppWindowIcon, disabled: !target, onSelect: () => launch(running) },
-    { id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !elevatable, onSelect: () => target && ipc.launchAppAdmin(target).catch((e) => onError(errorMessage(e))) },
-    // A browser: a window in another profile, or a new profile to sign in with a second account.
-    ...(profiles.length
-      ? [{
-          id: "profiles",
-          label: t("apps.profiles"),
-          icon: UserRound,
-          submenu: [
-            ...profiles.map((p) => ({ id: `profile-${p.dir}`, label: p.name, onSelect: () => void openProfile(p.dir) })),
-            { id: "profile-new", label: t("apps.newProfile"), separatorBefore: true, onSelect: () => void openProfile(null) },
-          ],
-        }]
-      : []),
     { id: "location", label: t("apps.openLocation"), icon: FolderOpen, disabled: !app.exePath, onSelect: () => app.exePath && ipc.openPath(app.exePath).catch((e) => onError(errorMessage(e))) },
-    ...(recent.length
-      ? [{
-          id: "recent",
-          label: t("apps.recentFiles"),
-          icon: Clock,
-          submenu: recent.map((r) => ({ id: `recent-${r.path}`, label: r.name, onSelect: () => void ipc.openRecent(r.path).catch((e) => onError(errorMessage(e))) })),
-        }]
-      : []),
     ...(running
       ? [{
           id: "close",
           label: app.windows.length === 1 ? t("apps.closeWindow") : t("apps.closeWindows"),
           icon: X,
           onSelect: closeAll,
-        },
-        // Like Windows 11's taskbar (#33). Confirmed in a one-item submenu: unsaved work is lost.
-        {
-          id: "end-task",
-          label: t("apps.endTask"),
-          icon: OctagonX,
-          danger: true,
-          submenu: [{
-            id: "end-task-confirm",
-            label: t("apps.endTaskConfirm", { name: app.name }),
-            icon: OctagonX,
-            danger: true,
-            onSelect: () => void ipc.endAppTask(app.windows.map((w) => w.hwnd)).catch((e) => onError(errorMessage(e))),
-          }],
         }]
       : []),
     pinned
@@ -309,7 +263,6 @@ function AppButton(props: {
         title={app.windows.length === 1 ? app.windows[0].title : app.name}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          press();
           drag.onPointerDown(e, app.id);
         }}
         onPointerMove={drag.onPointerMove}
@@ -327,10 +280,6 @@ function AppButton(props: {
           e.stopPropagation();
           onDismissPreview();
           setCtx({ x: e.clientX, y: e.clientY });
-          setRecent([]);
-          setProfiles([]);
-          if (app.launchPath) void ipc.browserProfiles(app.launchPath).then(setProfiles).catch(() => undefined);
-          if (app.exePath) void ipc.appRecentFiles(app.exePath).then(setRecent).catch(() => undefined);
         }}
         onAuxClick={(e) => {
           if (e.button !== 1) return;
@@ -534,58 +483,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     return { translate: `${offset}px 0`, transition: "translate 220ms cubic-bezier(0.2, 0.9, 0.3, 1.15)" };
   };
 
-  // Where each listed window's icon sits, so a click on the window's own minimize button can run the
-  // genie without a round trip (backend `set_dock_icon_rects`). Sent only when it changed. Measured at rest:
-  // after the reveal slide, an edge change or a pill resize (it was only re-measured when the app list changed,
-  // so the genie aimed at old spots, or at nothing after a change while hidden). While slid away the last
-  // resting rects stay (the genie lands where the dock comes back); the backend skips it behind a fullscreen app.
-  const sentIcons = useRef("");
-  const genie = useSettings()?.macosWindowAnimation !== false;
   const slidAway = useHub((s) => s.fullscreen);
-  const edge = useHub((s) => s.position);
-  const [relaid, setRelaid] = useState(0);
-  useEffect(() => {
-    const pill = stripRef.current?.closest(".lb-pill");
-    if (preview || isExtraDock || !pill) return;
-    let timer = 0;
-    const observer = new ResizeObserver(() => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setRelaid((n) => n + 1), 300);
-    });
-    observer.observe(pill);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, [preview]);
-  useEffect(() => {
-    if (preview || isExtraDock || slidAway) return;
-    let alive = true;
-    // Bounding rects include the pill's slide transform: wait for the reveal (460 ms) to settle.
-    const timer = window.setTimeout(() => {
-      void screenOrigin()
-        .then((origin) => {
-          if (!alive) return;
-          const icons = !genie
-            ? []
-            : apps.flatMap((a) => {
-                const el = document.querySelector(`[data-app-id="${CSS.escape(a.id)}"] [data-mag-icon]`);
-                if (!el) return [];
-                const rect = toScreen(el.getBoundingClientRect(), origin);
-                return a.windows.map((w): [number, ScreenRect] => [w.hwnd, rect]);
-              });
-          const key = JSON.stringify(icons);
-          if (key === sentIcons.current) return;
-          sentIcons.current = key;
-          void ipc.setDockIconRects(icons).catch(() => undefined);
-        })
-        .catch(() => undefined);
-    }, 500);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [apps, preview, genie, slidAway, edge, relaid]);
 
   // Files dragged from Explorer: Tauri's native drop handler gives real paths (HTML5 drop does not).
   const [dropId, setDropId] = useState<string | null>(null);

@@ -1,25 +1,23 @@
 // Recipes (`.lucent-recipe.json`): a dock layout + appearance settings in one shareable file.
 // Imported files are untrusted: only whitelisted settings with the right type and range are taken,
-// unknown widgets / spans are dropped, and nothing else in the file (accounts, paths, secrets) is read.
-// Pure module (no React, no IPC) so the self-check can run it: node scripts/check-recipes.mjs
+// unknown widgets / spans are dropped, and nothing else in the file is read.
+// Pure module (no React, no IPC).
 
 import type { DockPosition, GlassTint, LayoutItem, Settings, SizePreset, Span, ThemeId } from "../types/lucent";
 
 export const RECIPE_FORMAT = "lucent-recipe";
-/** Files exported under the former names (WinGloss, WinGlass) still import. */
-const LEGACY_RECIPE_FORMATS: readonly unknown[] = ["wingloss-recipe", "winglass-recipe"];
 export const RECIPE_VERSION = 1;
 const MAX_ITEMS = 60;
-const MAX_BYTES = 256 * 1024;
+export const MAX_RECIPE_BYTES = 256 * 1024;
 
-const THEME_IDS: ThemeId[] = ["liquid-glass", "matte-glass", "white", "beige", "black", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "transparent"];
+const THEME_IDS: ThemeId[] = ["frosted", "liquid-glass", "matte-glass", "white", "beige", "black", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "transparent"];
 const SIZE_IDS: SizePreset[] = ["xs", "compact", "medium", "large"];
 const POSITIONS: DockPosition[] = ["bottom", "top", "left", "right"];
 const TINTS: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose", "amber", "ocean"];
 
 /** The appearance settings a recipe may carry. */
 export type RecipeSettings = Partial<
-  Pick<Settings, "theme" | "size" | "position" | "glassTint" | "glassFrostLevel" | "glassRefraction" | "dockRadius" | "glassBulge" | "clearMode" | "musicAmbiance" | "autoHideDock">
+  Pick<Settings, "theme" | "size" | "position" | "glassTint" | "glassFrostLevel" | "dockRadius" | "glassBulge" | "clearMode" | "musicAmbiance" | "autoHideDock">
 >;
 
 export interface Recipe {
@@ -44,7 +42,6 @@ const SETTING_RULES: { [K in keyof Required<RecipeSettings>]: (v: unknown) => bo
   position: oneOf(POSITIONS),
   glassTint: oneOf(TINTS),
   glassFrostLevel: inRange(0, 1),
-  glassRefraction: inRange(0.5, 2),
   dockRadius: inRange(8, 34),
   glassBulge: isBool,
   clearMode: isBool,
@@ -60,7 +57,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\
  * "size" | "json" | "format" | "version" | "empty".
  */
 export function parseRecipe(raw: string, sizesOf: (widgetId: string) => Span[] | undefined): Recipe {
-  if (raw.length > MAX_BYTES) throw new Error("size");
+  if (raw.length > MAX_RECIPE_BYTES) throw new Error("size");
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -69,7 +66,7 @@ export function parseRecipe(raw: string, sizesOf: (widgetId: string) => Span[] |
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("format");
   const obj = data as Record<string, unknown>;
-  if (obj.format !== RECIPE_FORMAT && !LEGACY_RECIPE_FORMATS.includes(obj.format)) throw new Error("format");
+  if (obj.format !== RECIPE_FORMAT) throw new Error("format");
   if (typeof obj.version !== "number" || obj.version < 1 || obj.version > RECIPE_VERSION) throw new Error("version");
 
   const settings: RecipeSettings = {};
@@ -111,15 +108,15 @@ export function applyRecipeSettings(current: Settings, recipe: Recipe): Settings
   return { ...current, ...recipe.settings };
 }
 
-/** Ready-made recipes shown in Settings › Modules (names / descriptions are i18n keys' fallbacks). */
+/** Ready-made local recipes shown in Settings › Modules. */
 export const STARTER_RECIPES: (Recipe & { id: string })[] = [
   {
     id: "minimal-dock",
     format: RECIPE_FORMAT,
     version: RECIPE_VERSION,
     name: "Minimalist Dock",
-    description: "Apps only, centred glass, clock at the end",
-    settings: { theme: "liquid-glass", size: "medium", position: "bottom", glassTint: "clear", glassFrostLevel: 0.2, glassBulge: true, clearMode: false, autoHideDock: true },
+    description: "Apps only, centred frosted bar, clock at the end",
+    settings: { theme: "frosted", size: "medium", position: "bottom", glassTint: "clear", glassFrostLevel: 0.2, glassBulge: true, clearMode: false, autoHideDock: true },
     layout: [
       { widgetId: "apps", span: "auto" },
       { widgetId: "hidden-tray", span: "auto" },
@@ -131,18 +128,16 @@ export const STARTER_RECIPES: (Recipe & { id: string })[] = [
     format: RECIPE_FORMAT,
     version: RECIPE_VERSION,
     name: "Power-User Dev Bar",
-    description: "Search, apps, GitHub, AI limits, CPU / GPU / RAM and virtual desktops",
+    description: "Search, apps, CPU / GPU / RAM, todos and virtual desktops",
     settings: { theme: "obsidian", size: "compact", position: "top", glassTint: "smoke", clearMode: false, autoHideDock: false },
     layout: [
       { widgetId: "search", span: "2x1" },
       { widgetId: "apps", span: "auto" },
       { widgetId: "desktops", span: "2x1" },
-      { widgetId: "github", span: "3x1" },
-      { widgetId: "claude", span: "2x1" },
       { widgetId: "cpu", span: "1x1" },
       { widgetId: "gpu", span: "1x1" },
       { widgetId: "ram", span: "1x1" },
-      { widgetId: "clipboard", span: "1x1" },
+      { widgetId: "todos", span: "2x1" },
       { widgetId: "hidden-tray", span: "auto" },
       { widgetId: "clock", span: "1x1" },
     ],

@@ -12,7 +12,11 @@
 // 1x1: only the magnifying glass; a click (or the Windows key, `winKeySearch`) opens the flyout with the input.
 // With `winKeySearch` on, the main dock's widget asks the backend for the lone-Win hook while it is mounted.
 
-import { AppWindow, Calculator, ClipboardPaste, File, Folder, Globe, Layers, Lock, MoonStar, OctagonX, Pin, PinOff, Power, RotateCcw, Search, ShieldCheck, type LucideIcon } from "lucide-react";
+// Integrated launcher: searches Start Menu / Desktop shortcuts and App Paths executables,
+// local filesystem paths (« C:\Projects », « %APPDATA% », « ~\Documents »), open windows,
+// math/unit conversions, and Lock / Sleep / Restart / Shut down / New desktop actions.
+
+import { AppWindow, Calculator, File, Folder, Layers, Lock, MoonStar, Pin, PinOff, Power, RotateCcw, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AppIcon } from "../components/AppIcon";
@@ -22,10 +26,8 @@ import { Popover, WidgetCard } from "../components/ui";
 import { useI18n, type TranslationKey } from "../i18n";
 import { evaluate } from "../lib/calc";
 import { fold } from "../lib/smartSearch";
-import { useSettings } from "../lib/hooks";
-import { canElevate, errorMessage, ipc, isExtraDock, subscribe, acquireWinKey } from "../lib/ipc";
-import { uninstallItem } from "../lib/uninstall";
-import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/lucent";
+import { errorMessage, ipc, subscribe } from "../lib/ipc";
+import type { AppEntry, AppHit, PathHit, WidgetProps } from "../types/lucent";
 
 type ActionId = "lock" | "sleep" | "restart" | "shutdown" | "new-desktop";
 
@@ -34,12 +36,7 @@ type Item =
   | { kind: "app"; hit: AppHit }
   | { kind: "calc"; expression: string; value: string }
   | { kind: "window"; hwnd: number; title: string; app: string; iconKey: string }
-  | { kind: "action"; id: ActionId }
-  | { kind: "hung"; app: HungApp }
-  | { kind: "none-hung" }
-  | { kind: "clip"; clip: ClipItem }
-  | { kind: "url"; url: string }
-  | { kind: "web"; query: string };
+  | { kind: "action"; id: ActionId };
 
 const ACTIONS: { id: ActionId; label: TranslationKey; icon: LucideIcon; words: string[]; confirm?: boolean }[] = [
   { id: "lock", label: "sysmenu.lock", icon: Lock, words: ["lock", "verrouiller", "bloquear", "sperren", "kilitle", "blocca", "vergrendelen"] },
@@ -48,7 +45,6 @@ const ACTIONS: { id: ActionId; label: TranslationKey; icon: LucideIcon; words: s
   { id: "shutdown", label: "sysmenu.shutdown", icon: Power, words: ["shutdown", "shut down", "power off", "éteindre", "arrêter", "apagar", "herunterfahren", "spegni", "afsluiten", "uitschakelen"], confirm: true },
   { id: "new-desktop", label: "palette.newDesktop", icon: Layers, words: ["new desktop", "nouveau bureau", "virtual desktop", "bureau virtuel", "nuevo escritorio", "nieuw bureaublad"] },
 ];
-const KILL_WORDS = ["kill", "end task", "not responding", "unresponsive", "frozen", "ne répond pas", "tuer", "fin de tâche", "bloqué", "no responde", "taak beëindigen", "reageert niet", "vastgelopen"];
 
 /** A command word matches from 3 letters on, either way round (« redém » and « redémarrer maintenant »). */
 function matchesWord(query: string, words: string[]): boolean {
@@ -66,21 +62,11 @@ const itemKey = (item: Item): string =>
       ? `w${item.hwnd}`
       : item.kind === "action"
         ? item.id
-        : item.kind === "hung"
-          ? `h${item.app.pid}`
-          : item.kind === "clip"
-            ? `c${item.clip.id}`
-            : item.kind;
-
-const URL_RE = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/i;
+        : item.kind;
 
 /** `C:\…`, `C:`, `d:/…`, `~\…`, `%VAR%…` (network shares are not listed). */
 export function looksLikePath(q: string): boolean {
   return /^[a-z]:([\\/]|$)/i.test(q) || q.startsWith("~") || q.startsWith("%");
-}
-
-export function looksLikeUrl(q: string): boolean {
-  return URL_RE.test(q) && !q.includes(" ");
 }
 
 /** Alt+Space on a dock with no Search widget: the same search, opened as a palette over the bar. */
@@ -99,8 +85,6 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
   const seq = useRef(0);
   const [ctx, setCtx] = useState<{ x: number; y: number; hit: AppHit; pinned: boolean } | null>(null);
   const [windows, setWindows] = useState<AppEntry[]>([]);
-  const [clips, setClips] = useState<ClipItem[]>([]);
-  const [hung, setHung] = useState<HungApp[] | null>(null);
   /** Key of the row waiting for its confirming second Enter. */
   const [armed, setArmed] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -108,23 +92,7 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
   const compact = span === "1x1" || isPalette;
   /** 1x1: the flyout (with the input) is open. */
   const [expanded, setExpanded] = useState(isPalette);
-  const settings = useSettings();
-  // The Lucent menu takes the Windows key when both are on.
-  const winKey = settings?.winKeySearch === true && settings.winKeyMenu !== true;
 
-  useEffect(() => (preview || isPalette || isExtraDock || !winKey ? undefined : acquireWinKey()), [preview, isPalette, winKey]);
-  // Lone Windows key: take the keyboard (the backend already brought the dock to the front).
-  useEffect(
-    () =>
-      preview || isPalette || isExtraDock
-        ? undefined
-        : subscribe("winkey:press", () => {
-            if (!winKey) return;
-            if (compact) setExpanded(true);
-            requestAnimationFrame(() => input.current?.focus());
-          }),
-    [preview, isPalette, compact, winKey],
-  );
   // Alt+Space (`searchHotkey`): the backend chose this dock (the cursor's screen) and already gave it the keyboard.
   useEffect(
     () =>
@@ -151,7 +119,6 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
   const q = query.trim();
   const isPath = looksLikePath(q);
   const calc = isPath ? null : evaluate(q);
-  const killMode = matchesWord(q, KILL_WORDS);
   const fq = fold(q);
   const windowItems: Item[] =
     fq.length >= 2
@@ -159,7 +126,6 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
           .flatMap((a) => a.windows.filter((w) => w.title && fold(w.title).includes(fq)).map((w) => ({ kind: "window" as const, hwnd: w.hwnd, title: w.title, app: a.name, iconKey: a.iconKey })))
           .slice(0, 5)
       : [];
-  const clipItems: Item[] = fq.length >= 3 ? clips.filter((c) => c.kind === "text" && fold(c.text).includes(fq)).slice(0, 3).map((clip) => ({ kind: "clip" as const, clip })) : [];
   const items: Item[] = isPath
     ? paths.map((hit) => ({ kind: "path" as const, hit }))
     : [
@@ -167,10 +133,6 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
         ...hits.map((hit) => ({ kind: "app" as const, hit })),
         ...windowItems,
         ...ACTIONS.filter((a) => matchesWord(q, [...a.words, t(a.label)])).map((a) => ({ kind: "action" as const, id: a.id })),
-        ...(killMode ? (hung && hung.length ? hung.map((app) => ({ kind: "hung" as const, app })) : hung ? [{ kind: "none-hung" as const }] : []) : []),
-        ...clipItems,
-        ...(q && looksLikeUrl(q) ? [{ kind: "url" as const, url: q.startsWith("http") ? q : `https://${q}` }] : []),
-        ...(q ? [{ kind: "web" as const, query: q }] : []),
       ];
 
   // An app installed / removed while results are open: re-run the query against the new index.
@@ -197,14 +159,6 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
           });
       if (!looksLikePath(q)) {
         void ipc.listApps().then((a) => id === seq.current && setWindows(a)).catch(() => undefined);
-        // Clipboard history exists only while its widget is on the dock: never start it from here.
-        void ipc
-          .getLayout()
-          .then((l) => (l ?? []).some((i) => i.widgetId === "clipboard") && !getHub().settings?.disabledModules?.includes("clipboard"))
-          .then((on) => (on ? ipc.clipboardList() : []))
-          .then((c) => id === seq.current && setClips(c))
-          .catch(() => undefined);
-        if (matchesWord(q, KILL_WORDS)) void ipc.hungApps().then((h) => id === seq.current && setHung(h)).catch(() => undefined);
       }
       request
         .then(() => {
@@ -226,7 +180,6 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
     setQuery("");
     setHits([]);
     setPaths([]);
-    setHung(null);
     setArmed(null);
     setCopied(false);
     setExpanded(false);
@@ -234,10 +187,10 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
     palette?.onClose();
   };
 
-  const needsConfirm = (item: Item) => item.kind === "hung" || (item.kind === "action" && !!ACTIONS.find((a) => a.id === item.id)?.confirm);
+  const needsConfirm = (item: Item) => item.kind === "action" && !!ACTIONS.find((a) => a.id === item.id)?.confirm;
 
   const run = (item: Item | undefined) => {
-    if (!item || preview || item.kind === "none-hung") return;
+    if (!item || preview) return;
     setError(null);
     if (needsConfirm(item) && armed !== itemKey(item)) {
       setArmed(itemKey(item));
@@ -260,17 +213,9 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
           ? ipc.launchApp(item.hit.path)
           : item.kind === "window"
             ? ipc.focusAppWindow(item.hwnd)
-            : item.kind === "action"
-              ? item.id === "new-desktop"
-                ? ipc.switchDesktop({})
-                : ipc.powerAction(item.id)
-              : item.kind === "hung"
-                ? ipc.endHungApp(item.app.pid)
-                : item.kind === "clip"
-                  ? ipc.clipboardPaste(item.clip.id)
-                  : item.kind === "url"
-                    ? ipc.openTarget(item.url)
-                    : ipc.openTarget(`https://www.bing.com/search?q=${encodeURIComponent(item.query)}`);
+            : item.id === "new-desktop"
+              ? ipc.switchDesktop({})
+              : ipc.powerAction(item.id);
     action.then(dismiss).catch((e) => setError(errorMessage(e)));
   };
 
@@ -283,13 +228,7 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
       setSelected((s) => (s + dir + items.length) % items.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const item = items[Math.min(selected, items.length - 1)];
-      // Ctrl+Shift+Enter runs an app as administrator, as in Windows search.
-      if (e.ctrlKey && e.shiftKey && item?.kind === "app" && !preview && canElevate(item.hit.path)) {
-        ipc.launchAppAdmin(item.hit.path).then(dismiss, (err) => setError(errorMessage(err)));
-        return;
-      }
-      run(item);
+      run(items[Math.min(selected, items.length - 1)]);
     } else if (e.key === "Escape") {
       e.preventDefault();
       dismiss();
@@ -362,7 +301,7 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
               {field}
             </div>
           )}
-          {(!compact || (q && open)) && (isPath ? paths.length === 0 : items.every((i) => i.kind === "web" || i.kind === "url")) && (
+          {(!compact || (q && open)) && (isPath ? paths.length === 0 : items.length === 0) && (
             <div className="px-2 py-1.5 lb-muted" style={{ fontSize: "var(--lb-small)" }}>
               {isPath ? t("search.noPath") : t("search.noResults")}
             </div>
@@ -426,49 +365,15 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
                 </button>
               );
             }
-            if (item.kind === "action") {
-              const def = ACTIONS.find((a) => a.id === item.id)!;
-              const Icon = def.icon;
-              return (
-                <button key={item.id} data-testid="search-action" {...common} style={{ ...common.style, ...armedStyle }}>
-                  <Icon size={18} className="mx-[3px] shrink-0" style={{ color: isArmed ? "var(--lb-red)" : "var(--lb-accent)" }} />
-                  <span className="min-w-0 flex-1 truncate font-medium">{isArmed ? t("palette.confirm", { action: t(def.label) }) : t(def.label)}</span>
-                  <span className="shrink-0 lb-faint" style={{ fontSize: "var(--lb-small)" }}>
-                    {t("palette.command")}
-                  </span>
-                </button>
-              );
-            }
-            if (item.kind === "hung" || item.kind === "none-hung") {
-              const label = item.kind === "none-hung" ? t("palette.noneHung") : isArmed ? t("palette.confirm", { action: t("palette.endTask", { name: item.app.name }) }) : t("palette.endTask", { name: item.app.name });
-              return (
-                <button key={itemKey(item)} data-testid="search-hung" {...common} style={{ ...common.style, ...armedStyle }} disabled={item.kind === "none-hung"}>
-                  {item.kind === "hung" ? <AppIcon iconKey={item.app.iconKey} /> : <OctagonX size={18} className="mx-[3px] shrink-0 lb-muted" />}
-                  <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
-                  {item.kind === "hung" && (
-                    <span className="max-w-[40%] shrink-0 truncate lb-faint" style={{ fontSize: "var(--lb-small)" }}>
-                      {t("palette.notResponding")}
-                    </span>
-                  )}
-                </button>
-              );
-            }
-            if (item.kind === "clip") {
-              return (
-                <button key={itemKey(item)} data-testid="search-clip" {...common}>
-                  <ClipboardPaste size={18} className="mx-[3px] shrink-0 lb-muted" />
-                  <span className="min-w-0 flex-1 truncate">{item.clip.text.replace(/\s+/g, " ")}</span>
-                  <span className="shrink-0 lb-faint" style={{ fontSize: "var(--lb-small)" }}>
-                    {t("palette.paste")}
-                  </span>
-                </button>
-              );
-            }
-            const label = item.kind === "url" ? t("search.openUrl", { url: item.url }) : t("search.web", { q: item.query });
+            const def = ACTIONS.find((a) => a.id === item.id)!;
+            const Icon = def.icon;
             return (
-              <button key={item.kind} {...common}>
-                <Globe size={18} className="mx-[3px] shrink-0 lb-muted" />
-                <span className="min-w-0 flex-1 truncate">{label}</span>
+              <button key={item.id} data-testid="search-action" {...common} style={{ ...common.style, ...armedStyle }}>
+                <Icon size={18} className="mx-[3px] shrink-0" style={{ color: isArmed ? "var(--lb-red)" : "var(--lb-accent)" }} />
+                <span className="min-w-0 flex-1 truncate font-medium">{isArmed ? t("palette.confirm", { action: t(def.label) }) : t(def.label)}</span>
+                <span className="shrink-0 lb-faint" style={{ fontSize: "var(--lb-small)" }}>
+                  {t("palette.command")}
+                </span>
               </button>
             );
           })}
@@ -487,17 +392,9 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
               preferUp={getHub().position === "bottom"}
               onClose={() => setCtx(null)}
               items={[
-                {
-                  id: "admin",
-                  label: t("apps.runAsAdmin"),
-                  icon: ShieldCheck,
-                  disabled: !canElevate(ctx.hit.path),
-                  onSelect: () => void ipc.launchAppAdmin(ctx.hit.path).then(dismiss, (e) => setError(errorMessage(e))),
-                },
                 ctx.pinned
                   ? { id: "unpin", label: t("apps.unpin"), icon: PinOff, onSelect: () => ipc.unpinApp(ctx.hit.path).catch((e) => setError(errorMessage(e))) }
                   : { id: "pin", label: t("apps.pin"), icon: Pin, onSelect: () => ipc.pinApp(ctx.hit.path, ctx.hit.name, ctx.hit.path).catch((e) => setError(errorMessage(e))) },
-                uninstallItem(ctx.hit.path, ctx.hit.name, setError, dismiss),
               ]}
             />
           )}
