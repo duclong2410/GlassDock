@@ -19,13 +19,15 @@ pub struct Layout {
     items: Vec<(Vec<u8>, POINT)>,
 }
 
-/// Runs `f` on a fresh STA thread with the desktop's folder view (COM objects never cross threads).
+/// Runs `f` on a fresh STA thread with the desktop's folder view, bounded to 800 ms so a stalled Explorer never hangs shutdown.
 fn on_desktop<T: Send + 'static>(f: impl FnOnce(&IFolderView) -> Option<T> + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name("lucent-desktop-icons".into())
         .spawn(move || unsafe {
             if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
-                return None;
+                let _ = tx.send(None);
+                return;
             }
             let view = (|| {
                 let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER).ok()?;
@@ -37,12 +39,10 @@ fn on_desktop<T: Send + 'static>(f: impl FnOnce(&IFolderView) -> Option<T> + Sen
             })();
             let out = view.and_then(|v| f(&v));
             CoUninitialize();
-            out
+            let _ = tx.send(out);
         })
-        .ok()?
-        .join()
-        .ok()
-        .flatten()
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_millis(800)).ok().flatten()
 }
 
 /// S_OK = auto-arrange on. Raw HRESULT: the wrapper also counts S_FALSE (off) as success.
@@ -89,7 +89,10 @@ impl Layout {
                 return Some(());
             }
             for (pidl, point) in &items {
-                let p = pidl.as_ptr() as *const ITEMIDLIST;
+                // Copy bytes into an align-2 buffer before casting to *const ITEMIDLIST (fixes SEC-07 alignment UB).
+                let mut aligned = vec![0u16; pidl.len().div_ceil(2)];
+                std::ptr::copy_nonoverlapping(pidl.as_ptr(), aligned.as_mut_ptr() as *mut u8, pidl.len());
+                let p = aligned.as_ptr() as *const ITEMIDLIST;
                 let _ = view.SelectAndPositionItems(1, &p, Some(point), SVSI_POSITIONITEM.0 as u32);
             }
             Some(())

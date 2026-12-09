@@ -1,54 +1,68 @@
-//! Out-of-process taskbar guardian.
+//! Out-of-process taskbar guardian launcher & liveness tracking.
 //!
-//! In-process hooks cannot run when lucent is hard-killed (Task Manager "End task",
-//! `taskkill /F`, a debugger stop, a fatal fault). The guardian is a second, windowless copy of the
-//! same executable that waits on lucent's process handle; the moment lucent exits, it repairs
-//! the taskbar from the persisted original state if lucent did not already restore it.
+//! Runs as an independent companion executable (`lucent-safe-guardian.exe`) so:
+//! 1. Defender / Restart Manager / `taskkill /IM lucent-safe.exe` never mistake the guardian for the UI host.
+//! 2. `taskbar::apply` refuses to hide the native Windows taskbar unless the guardian sidecar is alive.
 
 use std::os::windows::process::CommandExt;
-use std::process::Command;
+use std::path::PathBuf;
+use std::process::{Child, Command};
 
-use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, DETACHED_PROCESS, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-};
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
+use windows::Win32::System::Threading::{CREATE_NO_WINDOW, DETACHED_PROCESS};
 
-use super::taskbar;
+static GUARDIAN_CHILD: Lazy<Mutex<Option<Child>>> = Lazy::new(|| Mutex::new(None));
 
-pub const GUARDIAN_FLAG: &str = "--lucent-guardian";
+fn guardian_exe_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    // Installed Tauri externalBin sits right beside lucent-safe.exe as lucent-safe-guardian.exe.
+    let sibling = dir.join("lucent-safe-guardian.exe");
+    if sibling.is_file() {
+        return Some(sibling);
+    }
+    // Cargo target dev layout fallback: binaries/lucent-safe-guardian-x86_64-pc-windows-msvc.exe
+    let target_triple = dir.join("lucent-safe-guardian-x86_64-pc-windows-msvc.exe");
+    if target_triple.is_file() {
+        return Some(target_triple);
+    }
+    None
+}
 
-/// Launch the guardian for the current process. Failure is logged, never fatal.
+/// Launch `lucent-safe-guardian.exe <pid>`. Failure is logged; `is_alive()` will report `false` so
+/// `taskbar::apply` refuses to hide the native taskbar.
 pub fn spawn() {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let result = Command::new(exe)
-        .arg(GUARDIAN_FLAG)
-        .arg(std::process::id().to_string())
+    let Some(guardian) = guardian_exe_path() else {
+        super::exit_log("guardian: lucent-safe-guardian.exe not found next to lucent-safe.exe; taskbar hiding will stay locked to native");
+        return;
+    };
+    let pid = std::process::id().to_string();
+    let result = Command::new(&guardian)
+        .arg(&pid)
         .creation_flags(CREATE_NO_WINDOW.0 | DETACHED_PROCESS.0)
         .spawn();
-    if let Err(err) = result {
-        eprintln!("[lucent] could not start taskbar guardian: {err}");
+    match result {
+        Ok(child) => {
+            *GUARDIAN_CHILD.lock() = Some(child);
+        }
+        Err(err) => {
+            super::exit_log(&format!("guardian: could not spawn {}: {err}", guardian.display()));
+        }
     }
 }
 
-/// Guardian entry point: block until `pid` exits, then repair if needed.
-pub fn run(pid: u32) {
-    unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else {
-            // The watched process is already gone.
-            taskbar::repair_from_persisted();
-            super::appbar::repair_from_persisted();
-            return;
-        };
-        let waited = WaitForSingleObject(handle, INFINITE);
-        let mut code = 0u32;
-        let _ = windows::Win32::System::Threading::GetExitCodeProcess(handle, &mut code);
-        let _ = CloseHandle(handle);
-        if waited == WAIT_OBJECT_0 {
-            // Exit code 0 after a logged quit is normal; anything else is a crash or a hard kill.
-            super::exit_log(&format!("guardian: lucent pid {pid} ended with exit code {code:#x}"));
-            taskbar::repair_from_persisted();
-            // A killed Lucent never removed its appbars: Explorer would keep their bands off the work area.
-            super::appbar::repair_from_persisted();
+/// True only when our companion `lucent-safe-guardian.exe` child process is running.
+pub fn is_alive() -> bool {
+    let mut guard = GUARDIAN_CHILD.lock();
+    let Some(child) = guard.as_mut() else {
+        return false;
+    };
+    match child.try_wait() {
+        Ok(None) => true,
+        Ok(Some(_)) | Err(_) => {
+            *guard = None;
+            false
         }
     }
 }

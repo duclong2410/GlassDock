@@ -15,6 +15,7 @@ use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, CreateRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW,
     MonitorFromPoint, MonitorFromWindow, SetWindowRgn,
@@ -34,7 +35,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::{appbar, from_wide, memory, taskbar};
 use crate::AppState;
-use crate::graphics;
 use crate::i18n::{Lang, Text, tr};
 
 /// Logical px reserved above (bottom dock) or below (top dock) the pill for popovers & menus.
@@ -445,8 +445,17 @@ fn build_modal(app: &AppHandle, label: &str, tab: Option<&str>, width: f64, heig
     }
     let window = builder.build().map_err(|e| format!("could not create the {label} window: {e}"))?;
     crate::app_icon::apply_to(&window);
-    if label == "settings" {
-        track_panel(&window.as_ref().window());
+    if let Ok(raw) = window.hwnd() {
+        // Optional Windows 11 DWM Acrylic backdrop (pure OS compositor, zero screen capture; ignored on older builds).
+        let backdrop_type: u32 = 3; // DWMSBT_TRANSIENTWINDOW
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                HWND(raw.0),
+                DWMWINDOWATTRIBUTE(38), // DWMWA_SYSTEMBACKDROP_TYPE
+                &backdrop_type as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
     }
     center_and_show(app, &window);
     Ok(())
@@ -573,44 +582,8 @@ pub fn on_toast_destroyed(app: &AppHandle) {
     }
 }
 
-/// Settings is clear glass over the desktop: the region behind it (screen-space physical px) is captured for its
-/// page (`glass://capture?panel=1`), live, or one still per placement with « Visible dans les captures » so the
-/// window shows in screenshots.
-pub fn track_panel(window: &tauri::Window) {
-    let (Ok(pos), Ok(size), Ok(raw)) = (window.inner_position(), window.inner_size(), window.hwnd()) else { return };
-    let rect = RECT { left: pos.x, top: pos.y, right: pos.x + size.width as i32, bottom: pos.y + size.height as i32 };
-    graphics::set_panel(raw.0 as isize, Some(rect));
-}
-
-/// The dock's Start menu is glass too: while it is open, the desktop behind its card (`rect`, CSS px in a
-/// page `css_width` wide) is captured as the panel region. Settings owns that region while it exists, so
-/// the menu neither takes nor frees it then (it keeps its frosted fallback). `None` = the menu closed.
-pub fn set_menu_backdrop(app: &AppHandle, rect: Option<[f64; 4]>, css_width: f64) {
-    if app.get_webview_window("settings").is_some() {
-        return;
-    }
-    let Some(r) = rect else {
-        graphics::set_panel(0, None);
-        return;
-    };
-    let Some(hwnd) = app.get_webview_window("dock").and_then(|d| d.hwnd().ok()).map(|h| h.0 as isize) else { return };
-    let Some((origin, scale)) = client_mapping(hwnd, css_width) else { return };
-    let screen = RECT {
-        left: (origin.x as f64 + r[0] * scale).round() as i32,
-        top: (origin.y as f64 + r[1] * scale).round() as i32,
-        right: (origin.x as f64 + (r[0] + r[2]) * scale).round() as i32,
-        bottom: (origin.y as f64 + (r[1] + r[3]) * scale).round() as i32,
-    };
-    if screen.right > screen.left && screen.bottom > screen.top {
-        graphics::set_panel(hwnd, Some(screen));
-    }
-}
-
 /// Bookkeeping once a modal window is gone: forget its hit regions and return its memory.
 pub fn on_modal_destroyed(label: &str) {
-    if label == "settings" {
-        graphics::set_panel(0, None);
-    }
     HIT_REGIONS.lock().remove(label);
     super::telemetry::set_demand(label, false);
     memory::request_trim(memory::WINDOW_CLOSE_TRIM_DELAY);
@@ -971,16 +944,42 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
     result
 }
 
-/// Wraps an overlay's window procedure in `overlay_proc` once. GWLP_WNDPROC works from any thread of the process.
+/// Release any stuck hold / whole-window capture directly on the Rust hit-test state using raw Win32 click-through.
+fn force_release_hold(label: &str) {
+    let hwnd = {
+        let mut map = HIT_REGIONS.lock();
+        if let Some(entry) = map.get_mut(label) {
+            let had_capture = entry.capture_all;
+            entry.capture_all = false;
+            entry.hold = false;
+            entry.held_at = None;
+            if had_capture {
+                entry.interactive = Some(false);
+                entry.hwnd
+            } else {
+                0
+            }
+        } else {
+            0
+        }
+    };
+    if hwnd != 0 {
+        set_click_through(HWND(hwnd as *mut core::ffi::c_void), true);
+    }
+}
+
+/// Wraps an overlay's window procedure in `overlay_proc` once without holding `OVERLAY_PROCS` across `SetWindowLongPtrW`.
 fn wrap_overlay_proc(hwnd: HWND) {
     let key = hwnd.0 as isize;
-    let mut procs = OVERLAY_PROCS.lock();
-    if procs.iter().any(|(h, _)| *h == key) {
+    if OVERLAY_PROCS.lock().iter().any(|(h, _)| *h == key) {
         return;
     }
     let previous = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, overlay_proc as *const () as isize) };
     if previous != 0 {
-        procs.push((key, previous));
+        let mut procs = OVERLAY_PROCS.lock();
+        if !procs.iter().any(|(h, _)| *h == key) {
+            procs.push((key, previous));
+        }
     }
 }
 
@@ -1527,7 +1526,7 @@ pub fn summon_search(app: &AppHandle) {
     if label == "dock" && MAIN_FULLSCREEN.load(Ordering::SeqCst) {
         return;
     }
-    super::win_key::take_foreground(*hwnd);
+    super::apps_enum::focus(*hwnd);
     let _ = app.emit("search:summon", label.clone());
 }
 
@@ -1626,7 +1625,6 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                         super::compositor::recover(&app);
                     }
                     taskbar::enforce_hidden();
-                    graphics::dxgi_capture::verify_affinity();
                     // A screen plugged in or out: add / drop its extra dock.
                     let count = app.available_monitors().map(|m| m.len()).unwrap_or(0);
                     if last_monitor_count != 0 && count != last_monitor_count {
@@ -1662,9 +1660,10 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                 // The fullscreen rule keeps its own cadence even while auto-hide polls at 35 ms.
                 if foreground_changed || last_fullscreen_check.elapsed() >= FULLSCREEN_POLL {
                     last_fullscreen_check = Instant::now();
-                    // Desktop-only mode hides every dock over any app window, the same way a fullscreen app does.
+                    // Desktop-only mode hides every dock over any app window, without hiding active notification toasts.
                     let app_in_front = desktop_only && !desktop_in_front(foreground_info(unsafe { GetForegroundWindow() }).as_ref());
-                    fullscreen = app_in_front || (enabled && fullscreen_in_front(dock_hwnd));
+                    let true_fullscreen = enabled && fullscreen_in_front(dock_hwnd);
+                    fullscreen = app_in_front || true_fullscreen;
                     // Each extra dock hides only for a fullscreen app on its own monitor.
                     for window in extra_docks(&app) {
                         let Ok(raw) = window.hwnd() else { continue };
@@ -1726,7 +1725,7 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                             let s = s.settings.read();
                             s.dock_all_monitors || s.monitor_pinned
                         };
-                        let genie = super::genie::busy();
+                        let genie = super::window_anim::busy();
                         let sample = sample.map(|(mut s, move_to, near)| {
                             // Mid-slide the state machine needs its fine steps; otherwise poll by distance.
                             auto_poll = if near || matches!(auto.phase, AutoHidePhase::Leaving(_)) { AUTO_HIDE_POLL } else { AUTO_HIDE_IDLE_POLL };
@@ -1736,21 +1735,15 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                             if let Some(name) = move_to.filter(|_| !stays) {
                                 move_dock_to(&app, name);
                             }
-                            // A genie keeps a shown dock up but never reveals a hidden one (it woke every screen's dock).
+                            // A running window animation keeps a shown dock up but never reveals a hidden one.
                             s.hold |= genie && !auto.is_hidden();
                             s
                         });
                         match sample.and_then(|s| auto.step(auto_on, s, Instant::now())) {
                             Some(AutoHideEffect::StartHide) => emit_hidden(&app, false, true),
-                            Some(AutoHideEffect::FinishHide) => {
-                                // The window stays shown but empty: no hit rect is registered, so it is
-                                // fully click-through, and nothing is captured. Not SW_HIDE: WebView2
-                                // needs a moment to present again after it, which swallowed the slide-in.
-                                graphics::set_paused(true);
-                            }
+                            Some(AutoHideEffect::FinishHide) => {}
                             Some(AutoHideEffect::Reveal) => {
                                 show_no_activate(&dock);
-                                graphics::set_paused(false);
                                 emit_hidden(&app, false, false);
                             }
                             None => {}
@@ -1791,7 +1784,8 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                         for (label, hwnd) in docks {
                             let idle = hold_is_idle(&label, hwnd);
                             if stale.entry(label.clone()).or_default().step(idle, now) {
-                                eprintln!("[lucent] released a stale hold in {label}");
+                                eprintln!("[lucent-safe] released a stale hold in {label}");
+                                force_release_hold(&label);
                                 let _ = app.emit("dock:release-holds", label);
                             }
                         }
@@ -1807,22 +1801,24 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                 if hide_now {
                     emit_hidden(&app, true, auto.is_hidden());
                     // Let the slide-out finish, but abort if the foreground moves on meanwhile
-                    // (Alt+Tab straight out of the game): hiding follows the current foreground only.
+                    // (re-evaluate both fullscreen and desktop-only for the current foreground).
                     let interrupted = wait_foreground_change(SLIDE_OUT);
-                    if interrupted && !(enabled && fullscreen_in_front(dock_hwnd)) {
+                    let still_app = desktop_only && !desktop_in_front(foreground_info(unsafe { GetForegroundWindow() }).as_ref());
+                    let still_fs = enabled && fullscreen_in_front(dock_hwnd);
+                    if interrupted && !still_app && !still_fs {
                         fullscreen = false;
                         emit_hidden(&app, false, auto.is_hidden());
                         continue;
                     }
                     hidden = true;
-                    OVERLAYS_HIDDEN.store(true, Ordering::SeqCst);
-                    // Nothing is composited while the dock is hidden: stop the desktop capture.
-                    graphics::set_paused(true);
-                    // Truly hide so the topmost transparent windows never interfere with
-                    // exclusive fullscreen.
+                    // Only freeze/hide toast overlays during actual fullscreen apps, not plain desktop_only mode.
+                    let hide_toasts = still_fs;
+                    OVERLAYS_HIDDEN.store(hide_toasts, Ordering::SeqCst);
                     hide_overlay(&dock);
-                    if let Some(t) = &toast {
-                        hide_overlay(t);
+                    if hide_toasts {
+                        if let Some(t) = &toast {
+                            hide_overlay(t);
+                        }
                     }
                     // The game gets the RAM: nothing of the dock is drawn until it comes back.
                     super::memory::request_trim(Duration::from_secs(3));
@@ -1831,12 +1827,7 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                     OVERLAYS_HIDDEN.store(false, Ordering::SeqCst);
                     // An auto-hidden dock stays tucked away; the fullscreen hide finished its slide.
                     auto.settle();
-                    // Instant wake: Alt+Tab, Win key, desktop, any windowed app. An auto-hidden dock
-                    // comes back slid out (invisible, click-through) with the capture still paused.
                     show_overlays(&dock, toast.as_ref());
-                    if !auto.is_hidden() {
-                        graphics::set_paused(false);
-                    }
                     emit_hidden(&app, false, auto.is_hidden());
                 }
             }

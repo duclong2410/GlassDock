@@ -49,7 +49,7 @@ pub fn run(action: PowerAction) -> Result<(), String> {
         return Ok(());
     }
     if let Some(args) = action.shutdown_args() {
-        return Command::new("shutdown.exe")
+        return Command::new(super::system32_exe("shutdown.exe"))
             .args(args)
             .creation_flags(CREATE_NO_WINDOW.0)
             .spawn()

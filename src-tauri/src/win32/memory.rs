@@ -90,34 +90,6 @@ fn trim_child_working_sets() -> usize {
     trimmed
 }
 
-/// « Libérer la RAM »: trim every process this user may open, except the foreground app (a game
-/// would stutter while its pages fault back). Pages go to the standby list, so nothing is lost.
-/// Returns the physical memory freed in bytes.
-pub fn trim_all_working_sets() -> u64 {
-    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    let avail = || {
-        let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        unsafe { GlobalMemoryStatusEx(&mut m) }.map(|_| m.ullAvailPhys).unwrap_or(0)
-    };
-    let before = avail();
-    let mut foreground = 0u32;
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut foreground)) };
-    for (pid, _) in process_table() {
-        if pid <= 4 || pid == foreground {
-            continue;
-        }
-        unsafe {
-            if let Ok(handle) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                let _ = EmptyWorkingSet(handle);
-                let _ = CloseHandle(handle);
-            }
-        }
-    }
-    trim_own_working_set();
-    avail().saturating_sub(before)
-}
-
 pub fn trim_now() {
     trim_own_working_set();
     trim_child_working_sets();
@@ -148,7 +120,7 @@ pub fn start() {
                     // In use: the trimmed pages (GPU process included) would fault back in on the next
                     // frames, a visible hitch in the magnification / flyout / genie. Retry a bit later.
                     Err(RecvTimeoutError::Timeout)
-                        if postponed < MAX_POSTPONE && (super::window_manager::dock_in_use() || super::genie::busy()) =>
+                        if postponed < MAX_POSTPONE && (super::window_manager::dock_in_use() || super::window_anim::busy()) =>
                     {
                         postponed += 1;
                         due = Instant::now() + BUSY_RETRY;

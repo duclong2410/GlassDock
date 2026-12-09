@@ -47,9 +47,7 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegOpenKeyExW,
 };
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
-};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
     TreeScope_Descendants, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
@@ -222,23 +220,18 @@ pub fn has_area(r: RECT) -> bool {
     r.right - r.left >= 4 && r.bottom - r.top >= 4
 }
 
-/// What Quit does once the grace period is over.
+/// What Quit does once the grace period is over (Safe Edition never force-terminates external apps).
 #[derive(Debug, PartialEq, Eq)]
 pub enum QuitStep {
     Done,
-    /// A visible window survived WM_CLOSE: the app is asking the user something.
     LeaveToUser,
-    /// Only background processes remain.
-    Terminate,
 }
 
-pub fn quit_step(alive_processes: usize, visible_windows: usize) -> QuitStep {
+pub fn quit_step(alive_processes: usize, _visible_windows: usize) -> QuitStep {
     if alive_processes == 0 {
         QuitStep::Done
-    } else if visible_windows > 0 {
-        QuitStep::LeaveToUser
     } else {
-        QuitStep::Terminate
+        QuitStep::LeaveToUser
     }
 }
 
@@ -870,27 +863,6 @@ fn quit_target(t: &Target) -> Result<Outcome, String> {
     match quit_step(alive.len(), visible) {
         QuitStep::Done => Ok(Outcome::Closed),
         QuitStep::LeaveToUser => Ok(Outcome::StillOpen),
-        QuitStep::Terminate => {
-            let mut denied = 0;
-            for pid in &alive {
-                unsafe {
-                    match OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, false, *pid) {
-                        Ok(h) => {
-                            if TerminateProcess(h, 0).is_err() {
-                                denied += 1;
-                            }
-                            let _ = CloseHandle(h);
-                        }
-                        Err(_) => denied += 1,
-                    }
-                }
-            }
-            if denied > 0 && denied == alive.len() {
-                Err("Windows refused to close this app (it may run as administrator)".into())
-            } else {
-                Ok(Outcome::Terminated)
-            }
-        }
     }
 }
 
@@ -1015,11 +987,10 @@ mod tests {
     }
 
     #[test]
-    fn quit_terminates_only_background_leftovers() {
+    fn quit_never_force_terminates_external_apps() {
         assert_eq!(quit_step(0, 0), QuitStep::Done);
-        // A "save changes?" prompt survived WM_CLOSE: never kill the app under the user's eyes.
         assert_eq!(quit_step(1, 1), QuitStep::LeaveToUser);
-        assert_eq!(quit_step(3, 0), QuitStep::Terminate);
+        assert_eq!(quit_step(3, 0), QuitStep::LeaveToUser);
         assert_eq!(Action::parse("quit"), Some(Action::Quit));
         assert_eq!(Action::parse("open"), Some(Action::Open));
         assert!(Action::parse("right").is_none());
@@ -1083,7 +1054,7 @@ mod tests {
         let script = format!(
             "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.Text = '{title}'; $f.ShowInTaskbar = $false; [System.Windows.Forms.Application]::Run($f)"
         );
-        let child = std::process::Command::new("powershell.exe")
+        let child = std::process::Command::new(super::super::system32_exe(r"WindowsPowerShell\v1.0\powershell.exe"))
             .args(["-NoProfile", "-Command", &script])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

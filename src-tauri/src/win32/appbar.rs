@@ -22,8 +22,9 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED, APPBARDATA, SHAppBarMessage};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, LWA_ALPHA, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes,
-    SetWindowPos, ShowWindow, WM_APP, WM_CLOSE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GetClassNameW, IsWindow, LWA_ALPHA, RegisterClassW, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, WM_APP, WM_CLOSE,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
 
@@ -144,21 +145,30 @@ pub fn release_all() {
     }
 }
 
-/// Guardian / next launch: remove the appbars a killed Lucent left behind.
+/// Guardian / next launch: remove the appbars a killed Lucent left behind (after validating HWND class).
 pub fn repair_from_persisted() {
     let Some(path) = state_file() else { return };
     let Ok(text) = std::fs::read_to_string(&path) else { return };
-    for hwnd in serde_json::from_str::<Vec<isize>>(&text).unwrap_or_default() {
-        remove(hwnd);
+    for raw in serde_json::from_str::<Vec<isize>>(&text).unwrap_or_default() {
+        let hwnd = HWND(raw as *mut core::ffi::c_void);
+        if hwnd.is_invalid() || !unsafe { IsWindow(Some(hwnd)).as_bool() } {
+            continue;
+        }
+        let mut buf = [0u16; 128];
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) };
+        if len > 0 && super::from_wide(&buf[..len as usize]) == "LucentAppBarWindow" {
+            remove(raw);
+        }
     }
     let _ = std::fs::remove_file(path);
 }
 
 fn state_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join("lucent").join("appbars.json"))
+    Some(crate::storage::db::data_dir().join("appbars.json"))
 }
 
 fn persist() {
+    use std::io::Write;
     let live: Vec<isize> = REGISTERED.iter().map(|s| s.load(Ordering::SeqCst)).filter(|h| *h != 0).collect();
     if live.is_empty() {
         return clear_persisted();
@@ -167,7 +177,13 @@ fn persist() {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(path, json);
+        let tmp = path.with_extension("json.tmp");
+        if let Ok(mut f) = std::fs::File::create(&tmp) {
+            if f.write_all(json.as_bytes()).is_ok() && f.sync_data().is_ok() {
+                drop(f);
+                let _ = std::fs::rename(&tmp, &path);
+            }
+        }
     }
 }
 

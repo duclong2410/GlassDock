@@ -12,9 +12,9 @@ use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RPC_E_CHANGED_MODE, 
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GetDC, GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC, SelectObject,
+    DIBSECTION, DeleteDC, DeleteObject, GetDC, GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC, SelectObject,
 };
-use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, GetDriveTypeW};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile,
     STGM_READ,
@@ -32,9 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, DI_MASK, DI_NORMAL, DestroyIcon, DrawIconEx, EnumChildWindows, EnumWindows, GCLP_HICON, GW_OWNER,
     GWL_EXSTYLE, GetClassLongPtrW, GetForegroundWindow, GetIconInfo, GetWindow, GetWindowLongPtrW,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HICON, ICON_BIG, ICONINFO, IsIconic,
-    IsWindowVisible, SMTO_ABORTIFHUNG, SHOW_WINDOW_CMD, SW_RESTORE, SW_SHOWNORMAL, SendMessageTimeoutW,
-    SetForegroundWindow, ShowWindow, SwitchToThisWindow, WM_GETICON, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    IsWindow, IsWindowVisible, PostMessageW, SC_MINIMIZE, SMTO_ABORTIFHUNG, SHOW_WINDOW_CMD, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL,
+    SendMessageTimeoutW, SetForegroundWindow, ShowWindow, SwitchToThisWindow, WM_GETICON, WM_SYSCOMMAND, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -108,8 +108,62 @@ pub fn pins() -> Vec<Pin> {
     PINS.lock().get_or_insert(seed).clone()
 }
 
+/// Maximum accepted path / icon key length (chars).
+const MAX_PATH_CHARS: usize = 520;
+/// GetDriveTypeW: remote (mapped network) drive.
+const DRIVE_REMOTE: u32 = 4;
+/// Maximum cached PNG files kept in `%APPDATA%\lucent-safe\icon_cache`.
+const DISK_ICON_CACHE_MAX: usize = 200;
+const DISK_ICON_CACHE_KEEP: usize = 160;
+
+/// Reject UNC (`\\`), extended UNC (`\\?\UNC\`), device (`\\.\`, `\??\`), control chars,
+/// overly long paths, and mapped network drives (`DRIVE_REMOTE`) before any Shell/FS call.
+pub(crate) fn is_safe_local_file(path: &str) -> bool {
+    if path.is_empty() || path.chars().count() > MAX_PATH_CHARS || path.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let norm = path.replace('/', "\\");
+    if norm.starts_with(r"\\") || norm.starts_with(r"\??\") {
+        return false;
+    }
+    if !super::is_safe_local_path(&norm) {
+        return false;
+    }
+    let b = norm.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+        return false;
+    }
+    let root = wide(&format!("{}:\\", b[0] as char));
+    unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) != DRIVE_REMOTE }
+}
+
+/// Validate a `shell:AppsFolder\<AUMID>` parsing name (non-empty, bounded, no UNC/traversal/control chars).
+fn is_safe_apps_folder(path: &str) -> bool {
+    let Some(aumid) = path.strip_prefix(super::app_search::APPS_FOLDER_PREFIX) else {
+        return false;
+    };
+    !aumid.is_empty()
+        && path.chars().count() <= MAX_PATH_CHARS
+        && !aumid.starts_with('\\')
+        && !aumid.contains("..")
+        && !aumid.contains('/')
+        && !aumid.chars().any(|c| c.is_control())
+}
+
+/// Resolve a Windows directory executable (e.g. `explorer.exe`) to `%SystemRoot%\<name>`.
+pub(crate) fn windows_exe(name: &str) -> String {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    Path::new(&root).join(name).to_string_lossy().into_owned()
+}
+
 /// Executable behind a launch target, for matching its windows.
 pub fn target_exe(target: &str) -> Option<String> {
+    if target.is_empty() || target.chars().count() > MAX_PATH_CHARS {
+        return None;
+    }
+    if !is_safe_apps_folder(target) && !is_safe_local_file(target) {
+        return None;
+    }
     let target = target.to_string();
     with_com(move || {
         if let Some(aumid) = target.strip_prefix(super::app_search::APPS_FOLDER_PREFIX) {
@@ -376,17 +430,21 @@ pub(crate) fn resolve_shortcut(path: &Path) -> Option<String> {
 
 /// Target and arguments of a `.lnk` (a browser shortcut may carry `--profile-directory="Profile 1"`).
 fn shortcut_target_and_args(path: &Path) -> Option<(String, String)> {
+    let path_str = path.to_string_lossy();
+    if !is_safe_local_file(&path_str) {
+        return None;
+    }
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let persist: IPersistFile = windows::core::Interface::cast(&link).ok()?;
-        let wpath = wide(&path.to_string_lossy());
+        let wpath = wide(&path_str);
         persist.Load(PCWSTR(wpath.as_ptr()), STGM_READ).ok()?;
         let mut buf = vec![0u16; 1024];
         link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
         let target = from_wide(&buf);
         let mut args = vec![0u16; 2048];
         let _ = link.GetArguments(&mut args);
-        if target.is_empty() { None } else { Some((target, from_wide(&args))) }
+        if target.is_empty() || !is_safe_local_file(&target) { None } else { Some((target, from_wide(&args))) }
     }
 }
 
@@ -456,7 +514,7 @@ pub fn friendly_name(exe: &str) -> String {
 
 fn version_description(exe: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
-    if exe.is_empty() {
+    if !is_safe_local_file(exe) {
         return None;
     }
     let wexe = wide(exe);
@@ -748,6 +806,9 @@ pub fn hicon_to_png(icon: HICON) -> Option<Vec<u8>> {
 }
 
 fn file_icon(path: &str) -> Option<HICON> {
+    if !is_safe_local_file(path) {
+        return None;
+    }
     let wpath = wide(path);
     let mut info = SHFILEINFOW::default();
     let ok = unsafe {
@@ -765,6 +826,9 @@ fn file_icon(path: &str) -> Option<HICON> {
 /// Icon of a shell namespace item that has no file path, e.g. `shell:AppsFolder\<AUMID>` for a
 /// packaged (MSIX / Store) app. Must run on the STA thread.
 fn shell_item_icon(parsing_name: &str) -> Option<HICON> {
+    if !is_safe_apps_folder(parsing_name) {
+        return None;
+    }
     let wname = wide(parsing_name);
     unsafe {
         let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
@@ -799,11 +863,23 @@ unsafe fn pidl_icon(pidl: *const ITEMIDLIST) -> Option<HICON> {
 fn shortcut_target_icon(path: &str) -> Option<HICON> {
     use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
     use windows::Win32::UI::Shell::SHDefExtractIconW;
+    if !is_safe_local_file(path) {
+        return None;
+    }
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let persist: IPersistFile = windows::core::Interface::cast(&link).ok()?;
         let wpath = wide(path);
         persist.Load(PCWSTR(wpath.as_ptr()), STGM_READ).ok()?;
+
+        // Reject shortcuts targeting UNC/network/device paths before touching icon locations or PIDLs.
+        let mut target_buf = vec![0u16; 1024];
+        if link.GetPath(&mut target_buf, std::ptr::null_mut(), 0).is_ok() {
+            let target_str = from_wide(&target_buf);
+            if !target_str.is_empty() && !is_safe_local_file(&target_str) {
+                return None;
+            }
+        }
 
         let mut raw = vec![0u16; 1024];
         let mut index = 0i32;
@@ -811,9 +887,12 @@ fn shortcut_target_icon(path: &str) -> Option<HICON> {
             let mut expanded = vec![0u16; 1024];
             let n = ExpandEnvironmentStringsW(PCWSTR(raw.as_ptr()), Some(&mut expanded));
             let file = if n > 0 && (n as usize) <= expanded.len() { expanded } else { raw };
-            let mut icon = HICON::default();
-            if SHDefExtractIconW(PCWSTR(file.as_ptr()), index, 0, Some(&mut icon), None, 64).is_ok() && !icon.is_invalid() {
-                return Some(icon);
+            let file_str = from_wide(&file);
+            if is_safe_local_file(&file_str) {
+                let mut icon = HICON::default();
+                if SHDefExtractIconW(PCWSTR(file.as_ptr()), index, 0, Some(&mut icon), None, 64).is_ok() && !icon.is_invalid() {
+                    return Some(icon);
+                }
             }
         }
 
@@ -843,43 +922,53 @@ fn window_icon(hwnd: HWND) -> Option<HICON> {
 }
 
 /// 64x64 PNG of a shell item (`shell:AppsFolder\<AUMID>`, an `.exe`) via IShellItemImageFactory:
-/// packaged apps' real tile artwork instead of SHGetFileInfo's 32 px icon. Must run on the STA thread.
+/// packaged apps' real tile artwork instead of SHGetFileInfo's 32 px icon. Reads DIBSection pixels
+/// directly from the returned HBITMAP (no screen capture or GDI bitmap readout APIs). Must run on STA.
 fn shell_image_png(parsing_name: &str) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::SIZE;
-    use windows::Win32::Graphics::Gdi::GetDIBits;
     use windows::Win32::System::Com::IBindCtx;
     use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY};
+    if !is_safe_apps_folder(parsing_name) && !is_safe_local_file(parsing_name) {
+        return None;
+    }
     let wname = wide(parsing_name);
     unsafe {
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wname.as_ptr()), None::<&IBindCtx>).ok()?;
         let bmp = factory.GetImage(SIZE { cx: 64, cy: 64 }, SIIGBF_ICONONLY).ok()?;
-        let mut bm = BITMAP::default();
-        let got = GetObjectW(bmp.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
-        let (w, h) = (bm.bmWidth, bm.bmHeight.abs());
-        let mut px = vec![0u8; (w.max(0) * h * 4) as usize];
-        let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let dc = GetDC(None);
-        let lines = if got > 0 && w > 0 && h > 0 {
-            GetDIBits(dc, bmp, 0, h as u32, Some(px.as_mut_ptr() as *mut _), &mut info, DIB_RGB_COLORS)
-        } else {
-            0
-        };
-        ReleaseDC(None, dc);
-        let _ = DeleteObject(bmp.into());
-        if lines == 0 {
+        let mut ds = DIBSECTION::default();
+        let got = GetObjectW(bmp.into(), std::mem::size_of::<DIBSECTION>() as i32, Some(&mut ds as *mut _ as *mut _));
+        let (w, h) = (ds.dsBm.bmWidth, ds.dsBm.bmHeight.abs());
+        if got < std::mem::size_of::<DIBSECTION>() as i32
+            || w <= 0
+            || h <= 0
+            || w > 512
+            || h > 512
+            || ds.dsBm.bmBitsPixel != 32
+            || ds.dsBm.bmBits.is_null()
+        {
+            let _ = DeleteObject(bmp.into());
             return None;
         }
+        let stride = ds.dsBm.bmWidthBytes as usize;
+        let row_bytes = (w as usize) * 4;
+        if stride < row_bytes {
+            let _ = DeleteObject(bmp.into());
+            return None;
+        }
+        let Some(src_len) = stride.checked_mul(h as usize) else {
+            let _ = DeleteObject(bmp.into());
+            return None;
+        };
+        let top_down = ds.dsBmih.biHeight < 0;
+        let src = std::slice::from_raw_parts(ds.dsBm.bmBits as *const u8, src_len);
+        let mut px = vec![0u8; (w as usize) * (h as usize) * 4];
+        for y in 0..(h as usize) {
+            let src_y = if top_down { y } else { (h as usize) - 1 - y };
+            let src_row = &src[src_y * stride..src_y * stride + row_bytes];
+            let dst_row = &mut px[y * row_bytes..(y + 1) * row_bytes];
+            dst_row.copy_from_slice(src_row);
+        }
+        let _ = DeleteObject(bmp.into());
         // Premultiplied BGRA -> straight RGBA.
         for p in px.chunks_exact_mut(4) {
             let a = p[3] as u32;
@@ -896,15 +985,43 @@ fn shell_image_png(parsing_name: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// `%APPDATA%\lucent\icon_cache\<fnv64(key + mtime)>.png`: launcher icons survive restarts. A file
+/// Prune the on-disk icon cache when it exceeds `DISK_ICON_CACHE_MAX` files (evict oldest by mtime).
+fn prune_disk_icon_cache(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = read
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")) {
+                let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                Some((mtime, p))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if entries.len() <= DISK_ICON_CACHE_MAX {
+        return;
+    }
+    entries.sort_by_key(|(t, _)| *t);
+    for (_, p) in entries.into_iter().take(entries.len().saturating_sub(DISK_ICON_CACHE_KEEP)) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// `%APPDATA%\lucent-safe\icon_cache\<fnv64(key + mtime)>.png`: launcher icons survive restarts. A file
 /// key includes its modification time, so a reinstalled app's new icon is picked up.
 fn disk_icon_path(key: &str) -> Option<PathBuf> {
-    let mtime = std::fs::metadata(key)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let mtime = if is_safe_local_file(key) {
+        std::fs::metadata(key)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in key.to_ascii_lowercase().bytes().chain(mtime.to_le_bytes()) {
         hash = (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3);
@@ -914,16 +1031,26 @@ fn disk_icon_path(key: &str) -> Option<PathBuf> {
     Some(dir.join(format!("{hash:016x}.png")))
 }
 
-/// Data URL for an icon key (file path, or `hwnd:<n>`), served from the bounded LRU cache.
+/// Data URL for an icon key (safe local file path, `shell:AppsFolder\<AUMID>`, or `hwnd:<n>`),
+/// served from the bounded LRU cache. Rejects UNC, device paths, and mapped network drives.
 pub fn icon_data_url(key: &str) -> Option<String> {
+    if key.is_empty() || key.chars().count() > MAX_PATH_CHARS {
+        return None;
+    }
     if let Some(hit) = ICON_CACHE.lock().get(key) {
         return Some(hit);
     }
     let png = if let Some(raw) = key.strip_prefix("hwnd:") {
-        raw.parse::<i64>().ok().and_then(|h| {
+        raw.parse::<i64>().ok().filter(|&h| h != 0).and_then(|h| {
+            let hwnd = HWND(h as isize as *mut core::ffi::c_void);
+            if !unsafe { IsWindow(Some(hwnd)) }.as_bool() || window_pid(hwnd) == 0 {
+                return None;
+            }
             // Window icons are owned by the window; never destroy them.
-            window_icon(HWND(h as isize as *mut core::ffi::c_void)).and_then(hicon_to_png)
+            window_icon(hwnd).and_then(hicon_to_png)
         })
+    } else if !is_safe_apps_folder(key) && !is_safe_local_file(key) {
+        return None;
     } else if let Some(bytes) = disk_icon_path(key).and_then(|p| std::fs::read(p).ok()) {
         Some(bytes)
     } else {
@@ -952,7 +1079,11 @@ pub fn icon_data_url(key: &str) -> Option<String> {
         })
         .flatten();
         if let (Some(bytes), Some(file)) = (&png, disk_icon_path(key)) {
-            let _ = std::fs::write(file, bytes);
+            if std::fs::write(&file, bytes).is_ok() {
+                if let Some(dir) = file.parent() {
+                    prune_disk_icon_cache(dir);
+                }
+            }
         }
         png
     };
@@ -965,39 +1096,54 @@ pub fn icon_data_url(key: &str) -> Option<String> {
 // Actions
 // ---------------------------------------------------------------------------------------------
 
-/// Pointer down on a dock icon: when the click will minimize (the window is the foreground one),
-/// the genie snapshot starts now instead of on release.
-pub fn genie_prepare(hwnd_raw: i64) {
-    let hwnd = HWND(hwnd_raw as isize as *mut core::ffi::c_void);
-    if sentinel::last_external_foreground() == hwnd.0 as isize && unsafe { !IsIconic(hwnd).as_bool() } {
-        super::genie::prepare(hwnd);
+/// Minimize any window (elevated windows ignore ShowWindow, so fall back to WM_SYSCOMMAND).
+fn minimize_window(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+        if !IsIconic(hwnd).as_bool() {
+            let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
+        }
+    }
+}
+
+/// Restore any window (elevated windows ignore ShowWindow, so fall back to SwitchToThisWindow).
+fn restore_window(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_RESTORE);
+        if IsIconic(hwnd).as_bool() {
+            SwitchToThisWindow(hwnd, true);
+        }
     }
 }
 
 /// Taskbar semantics: focused -> minimize, minimized -> restore + focus, background -> focus.
-/// With `icon` (the dock icon's screen rect), minimize / restore run the genie animation.
+/// When `settings.window_animation_enabled` is true and a valid icon rect is supplied, runs the
+/// opt-in pure DWM compositor animation (zero hooks, zero pixel capture).
 pub fn activate_window(hwnd_raw: i64, icon: Option<[i32; 4]>) -> Result<(), String> {
-    use windows::Win32::Foundation::RECT;
     let hwnd = HWND(hwnd_raw as isize as *mut core::ffi::c_void);
-    let icon = icon.map(|[left, top, right, bottom]| RECT { left, top, right, bottom }).filter(|r| r.right > r.left && r.bottom > r.top);
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() {
             return Err("window no longer exists".into());
         }
+        let icon_rect = if super::window_anim::is_enabled() {
+            icon.and_then(super::window_anim::validate_icon_rect)
+        } else {
+            None
+        };
         let last_external = sentinel::last_external_foreground();
         if IsIconic(hwnd).as_bool() {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
-            match icon {
-                Some(r) => super::genie::restore(hwnd, r, focus),
-                None => {
-                    super::genie::restore_window(hwnd);
-                    focus(hwnd);
-                }
+            if let Some(r) = icon_rect {
+                super::window_anim::restore(hwnd, r, focus);
+            } else {
+                restore_window(hwnd);
+                focus(hwnd);
             }
         } else if last_external == hwnd.0 as isize {
-            match icon {
-                Some(r) => super::genie::minimize(hwnd, r),
-                None => super::genie::minimize_window(hwnd),
+            if let Some(r) = icon_rect {
+                super::window_anim::minimize(hwnd, r);
+            } else {
+                minimize_window(hwnd);
             }
         } else {
             focus(hwnd);
@@ -1048,7 +1194,8 @@ pub fn launch_new_window(target: &str) -> Result<(), String> {
             if let Some(exe) = known_folder_exe(aumid) {
                 return shell_open(&exe, new_window_flag(&exe));
             }
-            return activate_packaged(aumid).map(drop).or_else(|_| shell_open("explorer.exe", Some(&target)));
+            let explorer = windows_exe("explorer.exe");
+            return activate_packaged(aumid).map(drop).or_else(|_| shell_open(&explorer, Some(&target)));
         }
         if is_shortcut(&target) {
             if let Some((exe, args)) = shortcut_target_and_args(Path::new(&target)) {
@@ -1074,142 +1221,6 @@ fn with_flag(args: &str, flag: &str) -> String {
     }
 }
 
-/// « Exécuter en tant qu'administrateur »: the `runas` verb (Windows shows its UAC prompt). `.exe` / `.lnk` targets,
-/// and Start entries of desktop apps (run through their executable); Store apps and web apps cannot be elevated.
-/// `target` is validated by the caller.
-pub fn launch_elevated(target: &str) -> Result<(), String> {
-    let target = target.to_string();
-    on_launch_thread(move || {
-        unsafe {
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-        }
-        let file = if target.starts_with(super::app_search::APPS_FOLDER_PREFIX) {
-            desktop_exe(&target).ok_or("Store apps cannot run as administrator")?
-        } else {
-            target
-        };
-        shell_exec("runas", &file, None, SW_SHOWNORMAL)
-    })
-}
-
-/// Runs an app's uninstaller (`uninstall::uninstall`), elevated for a machine-wide install. Brought to the
-/// front like any launch: the dock never activates, so its prompts would otherwise open behind the user's app.
-pub fn run_uninstaller(file: String, args: String, elevate: bool) -> Result<(), String> {
-    on_launch_thread(move || {
-        unsafe {
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-        }
-        shell_exec(if elevate { "runas" } else { "open" }, &file, (!args.is_empty()).then_some(args.as_str()), SW_SHOWNORMAL)
-    })
-}
-
-/// PKEY_Link_TargetParsingPath: the file a Start entry runs.
-const PKEY_LINK_TARGET_PARSING_PATH: windows::Win32::Foundation::PROPERTYKEY =
-    windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
-
-/// The desktop executable behind a launch target: a `.lnk`'s target, an `.exe`, or the program a Start entry
-/// (`shell:AppsFolder\Chrome`) runs. None for Store apps (WindowsApps) and web apps. Needs COM on this thread.
-fn desktop_exe(target: &str) -> Option<String> {
-    let Some(aumid) = target.strip_prefix(super::app_search::APPS_FOLDER_PREFIX) else {
-        return if is_shortcut(target) {
-            resolve_shortcut(Path::new(target))
-        } else {
-            target.to_ascii_lowercase().ends_with(".exe").then(|| target.to_string())
-        };
-    };
-    if aumid.contains("_crx_") || aumid.contains('!') {
-        return None;
-    }
-    known_folder_exe(aumid).or_else(|| {
-        use windows::Win32::System::Com::CoTaskMemFree;
-        use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
-        let wpath = wide(target);
-        let exe = unsafe {
-            let item: IShellItem2 = SHCreateItemFromParsingName(PCWSTR(wpath.as_ptr()), None).ok()?;
-            let text = item.GetString(&PKEY_LINK_TARGET_PARSING_PATH).ok()?;
-            let s = text.to_string().ok();
-            CoTaskMemFree(Some(text.0 as *const core::ffi::c_void));
-            s?
-        };
-        let lower = exe.to_ascii_lowercase();
-        (lower.ends_with(".exe") && !lower.contains(r"\windowsapps\") && Path::new(&exe).exists()).then_some(exe)
-    })
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct BrowserProfile {
-    /// Folder under the browser's « User Data » (`Default`, `Profile 1`…), passed as `--profile-directory`.
-    pub dir: String,
-    pub name: String,
-}
-
-/// « User Data » folder of a Chromium browser, which lists its profiles. None for any other app.
-fn browser_user_data(exe: &str) -> Option<PathBuf> {
-    let lower = exe.to_ascii_lowercase();
-    let rel = match Path::new(&lower).file_name()?.to_str()? {
-        "chrome.exe" if lower.contains("chrome sxs") => r"Google\Chrome SxS\User Data",
-        "chrome.exe" if lower.contains("chrome beta") => r"Google\Chrome Beta\User Data",
-        "chrome.exe" => r"Google\Chrome\User Data",
-        "msedge.exe" => r"Microsoft\Edge\User Data",
-        "brave.exe" => r"BraveSoftware\Brave-Browser\User Data",
-        _ => return None,
-    };
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(rel))
-}
-
-/// Profiles from the browser's `Local State` (`profile.info_cache`), sorted by name.
-fn parse_profiles(local_state: &str) -> Vec<BrowserProfile> {
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(local_state) else { return Vec::new() };
-    let Some(cache) = json.pointer("/profile/info_cache").and_then(|c| c.as_object()) else { return Vec::new() };
-    let mut out: Vec<BrowserProfile> = cache
-        .iter()
-        // The folder goes into a quoted command-line argument.
-        .filter(|(dir, _)| !dir.is_empty() && !dir.contains('"'))
-        .map(|(dir, info)| BrowserProfile {
-            dir: dir.clone(),
-            name: info.get("name").and_then(|n| n.as_str()).filter(|n| !n.trim().is_empty()).unwrap_or(dir).to_string(),
-        })
-        .collect();
-    out.sort_by_key(|p| p.name.to_lowercase());
-    out
-}
-
-/// A folder name no profile uses yet: the browser creates the profile on its first launch with it.
-fn next_profile_dir(user_data: &Path) -> String {
-    (1..).map(|n| format!("Profile {n}")).find(|d| !user_data.join(d).exists()).unwrap_or_default()
-}
-
-/// The profiles of the browser behind `target` (empty for any other app). `target` is validated by the caller.
-pub fn browser_profiles(target: &str) -> Vec<BrowserProfile> {
-    let target = target.to_string();
-    let Some(Some(exe)) = with_com(move || desktop_exe(&target)) else { return Vec::new() };
-    browser_user_data(&exe)
-        .and_then(|d| std::fs::read_to_string(d.join("Local State")).ok())
-        .map(|s| parse_profiles(&s))
-        .unwrap_or_default()
-}
-
-/// Opens a window of the browser behind `target` in one of its profiles, or in a new profile when `profile` is None
-/// (the browser then asks which account to sign in with). `target` is validated by the caller.
-pub fn launch_browser_profile(target: &str, profile: Option<String>) -> Result<(), String> {
-    let target = target.to_string();
-    on_launch_thread(move || {
-        unsafe {
-            let _ = AllowSetForegroundWindow(ASFW_ANY);
-        }
-        let exe = desktop_exe(&target).ok_or("this app has no executable")?;
-        let data = browser_user_data(&exe).ok_or("this app has no browser profiles")?;
-        let dir = match profile {
-            Some(dir) => {
-                let local = std::fs::read_to_string(data.join("Local State")).unwrap_or_default();
-                parse_profiles(&local).into_iter().find(|p| p.dir == dir).ok_or("this profile no longer exists")?.dir
-            }
-            None => next_profile_dir(&data),
-        };
-        shell_open(&exe, Some(&format!("--profile-directory=\"{dir}\" --new-window")))
-    })
-}
-
 /// Files dropped on a dock icon: open them with that app (macOS dock semantics). `target` and
 /// `files` must already be validated by the caller (`commands::open_files_with`). Never surfaces an
 /// existing window instead: single-instance apps get the paths through their own relaunch hand-off.
@@ -1225,14 +1236,49 @@ pub fn open_files_with(target: &str, files: Vec<String>) -> Result<(), String> {
             }
             return files.iter().try_for_each(|f| activate_packaged_for_file(aumid, f).map(drop).map_err(|e| format!("ActivateForFile failed ({e})")));
         }
+        if !is_safe_local_file(&target) {
+            return Err("only safe local targets can open files".into());
+        }
         let exe = if is_shortcut(&target) { resolve_shortcut(Path::new(&target)).ok_or("shortcut has no target")? } else { target.clone() };
         shell_open(&exe, Some(&quote_args(&files)))
     })
 }
 
-/// Paths are validated (existing, local) so they never contain `"`; quoting keeps spaces intact.
+/// Quote one argument for Windows `CommandLineToArgvW` (MSVC CRT rules):
+/// backslashes immediately before `"` or the closing `"` are doubled (`C:\` -> `"C:\\"`).
+pub(crate) fn quote_win32_arg(arg: &str) -> String {
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => backslashes += 1,
+            '"' => {
+                for _ in 0..(backslashes * 2 + 1) {
+                    out.push('\\');
+                }
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
+/// Safely quote file arguments for `CommandLineToArgvW`.
 fn quote_args(files: &[String]) -> String {
-    files.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(" ")
+    files.iter().map(|f| quote_win32_arg(f)).collect::<Vec<_>>().join(" ")
 }
 
 fn activate_packaged_for_file(aumid: &str, file: &str) -> windows::core::Result<u32> {
@@ -1294,7 +1340,11 @@ fn launch_on_sta(target: &str) -> Result<(), String> {
         if activate_packaged(aumid).is_ok() {
             return Ok(());
         }
-        return shell_open("explorer.exe", Some(target));
+        let explorer = windows_exe("explorer.exe");
+        return shell_open(&explorer, Some(target));
+    }
+    if !is_safe_local_file(target) {
+        return Err("only safe local targets can be launched".into());
     }
     let exe = if is_shortcut(target) {
         resolve_shortcut(Path::new(target))
@@ -1313,6 +1363,9 @@ fn launch_on_sta(target: &str) -> Result<(), String> {
 fn known_folder_exe(aumid: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     let (guid, rest) = aumid.strip_prefix('{')?.split_once("}\\")?;
+    if rest.contains("..") {
+        return None;
+    }
     let id = windows::core::GUID::try_from(guid).ok()?;
     let base = unsafe {
         let p = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None).ok()?;
@@ -1321,8 +1374,9 @@ fn known_folder_exe(aumid: &str) -> Option<String> {
         s?
     };
     let exe = Path::new(&base).join(rest);
+    let exe_str = exe.to_string_lossy().into_owned();
     let is_exe = exe.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"));
-    (is_exe && exe.exists()).then(|| exe.to_string_lossy().into_owned())
+    (is_exe && is_safe_local_file(&exe_str) && exe.exists()).then_some(exe_str)
 }
 
 /// MSIX / Store app by AUMID (also brings a running instance to the front).
@@ -1396,8 +1450,15 @@ pub fn working_dir(target: &str) -> Option<String> {
 }
 
 fn shell_exec(verb: &str, target: &str, args: Option<&str>, show: SHOW_WINDOW_CMD) -> Result<(), String> {
+    let resolved;
+    let actual_target = if target.eq_ignore_ascii_case("explorer.exe") {
+        resolved = windows_exe("explorer.exe");
+        resolved.as_str()
+    } else {
+        target
+    };
     let wverb = wide(verb);
-    let wtarget = wide(target);
+    let wtarget = wide(actual_target);
     let wargs = args.map(wide);
     // Start in the program's own folder, like Explorer does: apps such as G-Helper only open their window when
     // started from there (otherwise they assume an autostart and stay in the tray). `.lnk` keep their own folder.
@@ -1443,22 +1504,21 @@ mod tests {
     }
 
     #[test]
-    fn browser_profiles_come_from_local_state_and_a_new_one_takes_a_free_folder() {
-        let state = r#"{"profile":{"info_cache":{
-            "Profile 2":{"name":"Travail"},"Default":{"name":"Votre Chrome"},"Profile 3":{"name":"  "},"Bad\"dir":{"name":"x"}}}}"#;
-        let dirs: Vec<(String, String)> = parse_profiles(state).into_iter().map(|p| (p.dir, p.name)).collect();
-        assert_eq!(dirs, [("Profile 3".into(), "Profile 3".into()), ("Profile 2".into(), "Travail".into()), ("Default".into(), "Votre Chrome".into())]);
-        assert!(parse_profiles("not json").is_empty());
-        assert!(parse_profiles("{}").is_empty());
+    fn win32_arg_quoting_escapes_trailing_backslashes() {
+        assert_eq!(quote_win32_arg(r"C:\"), r#""C:\\""#);
+        assert_eq!(quote_win32_arg(r"C:\Users\me\a b\"), r#""C:\Users\me\a b\\""#);
+        assert_eq!(quote_win32_arg(r"C:\Users\me\file.txt"), r#""C:\Users\me\file.txt""#);
+        assert_eq!(quote_win32_arg(r#"a\"b\"#), r#""a\\\"b\\""#);
+    }
 
-        let data = std::env::temp_dir().join(format!("lucent-profiles-{}", std::process::id()));
-        std::fs::create_dir_all(data.join("Profile 1")).unwrap();
-        assert_eq!(next_profile_dir(&data), "Profile 2");
-        let _ = std::fs::remove_dir_all(&data);
-
-        assert!(browser_user_data(r"C:\Program Files\Google\Chrome\Application\chrome.exe").unwrap().ends_with(r"Google\Chrome\User Data"));
-        assert!(browser_user_data(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").unwrap().ends_with(r"Microsoft\Edge\User Data"));
-        assert!(browser_user_data(r"C:\Windows\notepad.exe").is_none());
+    #[test]
+    fn unc_and_device_paths_are_rejected() {
+        assert!(!is_safe_local_file(r"\\attacker\share\evil.exe"));
+        assert!(!is_safe_local_file(r"\\?\UNC\attacker\share\evil.exe"));
+        assert!(!is_safe_local_file(r"\\.\PhysicalDrive0"));
+        assert!(!is_safe_local_file(r"\??\C:\Windows\notepad.exe"));
+        assert!(!is_safe_local_file(&"C:\\".repeat(200)));
+        assert!(icon_data_url(r"\\attacker\share\evil.exe").is_none());
     }
 
     #[test]

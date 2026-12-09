@@ -55,16 +55,21 @@ static CURRENT_MODE: AtomicI64 = AtomicI64::new(0);
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
 fn state_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join("lucent").join("taskbar_state.json"))
+    Some(crate::storage::db::data_dir().join("taskbar_state.json"))
 }
 
 fn persist_original(state: u32) {
-    if let Some(path) = state_file() {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Ok(json) = serde_json::to_string(&PersistedState { original_state: state }) {
-            let _ = std::fs::write(path, json);
+    use std::io::Write;
+    let Some(path) = state_file() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let Ok(json) = serde_json::to_string(&PersistedState { original_state: state }) else { return };
+    let tmp = path.with_extension("json.tmp");
+    if let Ok(mut f) = std::fs::File::create(&tmp) {
+        if f.write_all(json.as_bytes()).is_ok() && f.sync_data().is_ok() {
+            drop(f);
+            let _ = std::fs::rename(&tmp, &path);
         }
     }
 }
@@ -206,6 +211,12 @@ pub fn apply(mode: TaskbarMode) {
     if QUITTING.load(Ordering::SeqCst) && mode != TaskbarMode::Native {
         return;
     }
+    if mode != TaskbarMode::Native && (!super::window_manager::dock_reported() || !super::guardian::is_alive()) {
+        super::exit_log("taskbar: refused to hide native taskbar because dock is not ready or guardian is not alive");
+        restore();
+        CURRENT_MODE.store(0, Ordering::SeqCst);
+        return;
+    }
     match mode {
         TaskbarMode::Native => {
             restore();
@@ -256,6 +267,8 @@ pub fn enforce_hidden() {
 /// Restore for good: the process is exiting.
 pub fn restore_for_exit() {
     QUITTING.store(true, Ordering::SeqCst);
+    super::arm_exit_watchdog();
+    super::appbar::release_all();
     if MODIFIED.load(Ordering::SeqCst) {
         // A normal quit has time to keep the desktop icons in place; restore() below stays the plain, instant path.
         show_all();

@@ -673,14 +673,16 @@ fn display_name(p: &Path) -> String {
 /// Folder -> Explorer at that folder; file -> Explorer with the file selected (never executed).
 pub fn open_path(path: &str) -> Result<(), String> {
     let expanded = expand_path(path, |k| std::env::var(k).ok());
-    if !is_local_path(&expanded) {
-        return Err("only local paths can be opened".into());
+    if !is_local_path(&expanded) || !super::is_safe_local_path(&expanded) {
+        return Err("only safe local paths can be opened".into());
     }
     let p = Path::new(&expanded);
+    let explorer = super::apps_enum::windows_exe("explorer.exe");
+    let quoted = super::apps_enum::quote_win32_arg(&expanded);
     if p.is_dir() {
-        super::apps_enum::shell_open("explorer.exe", Some(&format!("\"{expanded}\"")))
+        super::apps_enum::shell_open(&explorer, Some(&quoted))
     } else if p.is_file() {
-        super::apps_enum::shell_open("explorer.exe", Some(&format!("/select,\"{expanded}\"")))
+        super::apps_enum::shell_open(&explorer, Some(&format!("/select,{quoted}")))
     } else {
         Err(format!("{expanded} does not exist"))
     }

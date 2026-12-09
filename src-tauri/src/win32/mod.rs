@@ -1,43 +1,110 @@
 pub mod app_search;
 pub mod appbar;
-pub mod bluetooth;
-pub mod brightness;
-pub mod desktop_icons;
-pub mod desktops;
-pub mod clipboard;
-pub mod compositor;
 pub mod apps_enum;
 pub mod audio;
-pub mod dpapi;
+pub mod bluetooth;
+pub mod brightness;
+pub mod compositor;
+pub mod desktop_icons;
+pub mod desktops;
 pub mod file_drag;
-pub mod genie;
-pub mod genie_funnel;
 pub mod guardian;
-pub mod liner;
 pub mod media_smtc;
 pub mod memory;
 pub mod microphone;
 pub mod os;
 pub mod power;
-pub mod recent;
-pub mod screen_time;
 pub mod sentinel;
-pub mod tasks;
 pub mod taskbar;
-pub mod tray_icons;
-pub mod uninstall;
-pub mod usb;
-pub mod window_previews;
 pub mod telemetry;
-pub mod window_manager;
+pub mod tray_icons;
+pub mod usb;
+pub mod wallpaper;
 pub mod wifi;
-pub mod win_key;
+pub mod window_anim;
+pub mod window_manager;
+pub mod window_previews;
+
+use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE};
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::core::{BOOL, w};
+use windows::core::{BOOL, PCWSTR, w};
+
+/// Maximum accepted filesystem path length (chars).
+const MAX_SAFE_PATH_CHARS: usize = 520;
+const DRIVE_UNKNOWN: u32 = 0;
+const DRIVE_NO_ROOT_DIR: u32 = 1;
+const DRIVE_REMOTE: u32 = 4;
+
+fn drive_is_local(letter: u8) -> bool {
+    if !letter.is_ascii_alphabetic() {
+        return false;
+    }
+    let root = wide(&format!("{}:\\", letter as char));
+    let dtype = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) };
+    !matches!(dtype, DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR | DRIVE_REMOTE)
+}
+
+/// Strictly validates that `raw` is a local absolute drive path (`X:\...`):
+/// - Rejects empty/control/overlong paths
+/// - Rejects UNC (`\\`, `//`), extended UNC (`\\?\UNC\`), device (`\\.\`, `\??\`), and relative paths
+/// - Rejects mapped/unknown/non-existent drives (`GetDriveTypeW == DRIVE_REMOTE`) BEFORE FS/Shell calls
+/// - Canonicalizes existing paths to detect reparse points/junctions/symlinks pointing to network shares.
+pub fn is_safe_local_path(raw: &str) -> bool {
+    if raw.is_empty() || raw.chars().count() > MAX_SAFE_PATH_CHARS || raw.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let norm = raw.replace('/', "\\");
+    if norm.starts_with(r"\\") || norm.starts_with(r"\??\") {
+        return false;
+    }
+    let bytes = norm.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
+        return false;
+    }
+    if !drive_is_local(bytes[0]) {
+        return false;
+    }
+    let p = Path::new(&norm);
+    if p.exists() {
+        let Ok(canon) = std::fs::canonicalize(p) else { return false };
+        let canon_str = canon.to_string_lossy();
+        let stripped = match canon_str.strip_prefix(r"\\?\") {
+            Some(rest) => {
+                if rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic() && rest.as_bytes()[1] == b':' {
+                    rest
+                } else {
+                    // Reject \\?\UNC\... or \\?\Volume{...} or device targets resolved via reparse point.
+                    return false;
+                }
+            }
+            None => {
+                if canon_str.starts_with(r"\\") {
+                    return false;
+                }
+                canon_str.as_ref()
+            }
+        };
+        let sb = stripped.as_bytes();
+        if sb.len() < 3 || !sb[0].is_ascii_alphabetic() || sb[1] != b':' || sb[2] != b'\\' {
+            return false;
+        }
+        if !drive_is_local(sb[0]) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Resolve an executable in `%SystemRoot%\System32` (never relying on bare binary names in PATH/CWD).
+pub fn system32_exe(name: &str) -> String {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    Path::new(&root).join("System32").join(name).to_string_lossy().into_owned()
+}
 
 /// Keeps the named mutex handle alive for the lifetime of the process.
 pub struct SingleInstanceGuard(#[allow(dead_code)] HANDLE);
@@ -46,29 +113,36 @@ pub struct SingleInstanceGuard(#[allow(dead_code)] HANDLE);
 unsafe impl Send for SingleInstanceGuard {}
 unsafe impl Sync for SingleInstanceGuard {}
 
-/// Acquire `Global\WinGlassSingleInstanceMutex`. Returns `None` when another instance owns it.
-/// The name predates both renames and stays: an old WinGlass / WinGloss and Lucent must never run side by side.
+/// Acquire session-local `Local\LucentSafeEditionSingleInstanceMutex` (SEC-26: avoids Global\ multi-user DoS
+/// and remains completely isolated from upstream Lucent / WinGlass / WinGloss).
 pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
     unsafe {
-        let handle = CreateMutexW(None, true, w!("Global\\WinGlassSingleInstanceMutex")).ok()?;
+        let handle = CreateMutexW(None, true, w!("Local\\LucentSafeEditionSingleInstanceMutex")).ok()?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = windows::Win32::Foundation::CloseHandle(handle);
             return None;
         }
         Some(SingleInstanceGuard(handle))
     }
 }
 
-/// Why lucent is exiting, appended to `%APPDATA%\lucent\exit.log` (local only, capped at 64 KB):
-/// a dock that disappears can then be told apart from a crash, a quit command or a session end.
+/// Why Lucent Safe Edition is exiting, appended to `%APPDATA%\lucent-safe\exit.log` (local only, capped at 64 KB).
 pub fn exit_log(reason: &str) {
     use std::io::Write;
-    let Some(dir) = std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("lucent")) else { return };
+    let dir = crate::storage::db::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("exit.log");
     if std::fs::metadata(&path).map(|m| m.len() > 64 * 1024).unwrap_or(false) {
         let _ = std::fs::remove_file(&path);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "{} pid={} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), std::process::id(), reason.replace(|c: char| c.is_control(), " "));
+        let _ = writeln!(
+            f,
+            "{} pid={} {}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            std::process::id(),
+            reason.replace(|c: char| c.is_control(), " ")
+        );
     }
 }
 
@@ -90,7 +164,7 @@ pub fn install_crash_guards() {
     }));
     unsafe {
         if let Err(err) = SetConsoleCtrlHandler(Some(console_ctrl_handler), true) {
-            eprintln!("[lucent] SetConsoleCtrlHandler failed: {err}");
+            eprintln!("[lucent-safe] SetConsoleCtrlHandler failed: {err}");
         }
     }
 }
@@ -98,15 +172,13 @@ pub fn install_crash_guards() {
 static EXIT_WATCHDOG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Called once the taskbar has been restored for exit: if WebView2 / COM teardown stalls, end the
-/// process after `EXIT_GRACE` instead of lingering (a lingering lucent holds the single-instance
-/// mutex and blocks the next launch). Safe because restoration already happened.
+/// Called once exit restoration begins: if WebView2 / COM teardown stalls, end the process after `EXIT_GRACE`.
 pub fn arm_exit_watchdog() {
     use std::sync::atomic::Ordering;
     if EXIT_WATCHDOG.swap(true, Ordering::SeqCst) {
         return;
     }
-    let _ = std::thread::Builder::new().name("lucent-exit-watchdog".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("lucent-safe-exit-watchdog".into()).spawn(|| {
         std::thread::sleep(EXIT_GRACE);
         taskbar::restore();
         unsafe {
@@ -115,18 +187,19 @@ pub fn arm_exit_watchdog() {
     });
 }
 
-/// Add/remove lucent from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+/// Add/remove Lucent Safe Edition from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+/// Touches ONLY `LucentSafeEdition` (never removes or modifies any other app's Run entry).
 pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    let value_name = wide("lucent");
+    let value_name = wide("LucentSafeEdition");
     unsafe {
         if enabled {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let command = wide(&format!("\"{}\"", exe.display()));
             let err = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
-                windows::core::PCWSTR(subkey.as_ptr()),
-                windows::core::PCWSTR(value_name.as_ptr()),
+                PCWSTR(subkey.as_ptr()),
+                PCWSTR(value_name.as_ptr()),
                 REG_SZ.0,
                 Some(command.as_ptr() as *const core::ffi::c_void),
                 (command.len() * 2) as u32,
@@ -137,16 +210,12 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
         } else {
             let err = RegDeleteKeyValueW(
                 HKEY_CURRENT_USER,
-                windows::core::PCWSTR(subkey.as_ptr()),
-                windows::core::PCWSTR(value_name.as_ptr()),
+                PCWSTR(subkey.as_ptr()),
+                PCWSTR(value_name.as_ptr()),
             );
             if err.is_err() && err != ERROR_FILE_NOT_FOUND {
                 return Err(format!("RegDeleteKeyValueW failed: {err:?}"));
             }
-        }
-        // Pre-rename builds registered as "wingloss" / "winglass": drop them so an old exe never starts at sign-in next to us.
-        for legacy in [w!("wingloss"), w!("winglass")] {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, windows::core::PCWSTR(subkey.as_ptr()), legacy);
         }
     }
     Ok(())

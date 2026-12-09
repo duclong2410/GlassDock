@@ -4,12 +4,19 @@
 //! needs a PIN fails and the UI opens Windows' page). Windows has no public API to connect / disconnect a paired
 //! device for another app: a click opens Windows' Bluetooth page. Battery levels are not exposed by a documented endpoint property, so none is shown.
 
+use std::collections::HashSet;
+
+use once_cell::sync::Lazy;
+use parking_lot::Mutex as PlMutex;
 use serde::Serialize;
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
 use windows_collections::{IIterable, IMapView};
 use windows::Foundation::IReference;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::{HSTRING, IInspectable, Interface};
+
+const MAX_NEARBY_CACHE: usize = 256;
+static RECENT_NEARBY_IDS: Lazy<PlMutex<HashSet<String>>> = Lazy::new(|| PlMutex::new(HashSet::new()));
 
 /// Unpaired Bluetooth Classic and LE association endpoints (nearby devices).
 const NEARBY_AQS: &str = "(System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\" OR System.Devices.Aep.ProtocolId:=\"{bb7bb05e-5972-42b5-94fc-76eaa7084d49}\") AND System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#False";
@@ -126,7 +133,11 @@ pub fn nearby() -> Result<Vec<BtDevice>, String> {
             if !name.is_empty() {
                 let map = info.Properties()?;
                 let kind = kind_of(prop::<u16>(&map, COD_MAJOR), prop::<u16>(&map, LE_CATEGORY), &name);
-                sink.lock().unwrap().push(BtDevice { id: info.Id()?.to_string(), name, kind, connected: false, paired: false });
+                if let Ok(mut list) = sink.lock() {
+                    if list.len() < MAX_NEARBY_CACHE {
+                        list.push(BtDevice { id: info.Id()?.to_string(), name, kind, connected: false, paired: false });
+                    }
+                }
             }
             Ok(())
         }))?;
@@ -138,18 +149,31 @@ pub fn nearby() -> Result<Vec<BtDevice>, String> {
         watcher.Start()?;
         let _ = wait.recv_timeout(NEARBY_SCAN);
         let _ = watcher.Stop();
-        let out = std::mem::take(&mut *seen.lock().unwrap());
-        Ok(tidy(out))
+        let out = seen.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+        let tidied = tidy(out);
+        {
+            let mut cache = RECENT_NEARBY_IDS.lock();
+            cache.clear();
+            for dev in tidied.iter().take(MAX_NEARBY_CACHE) {
+                cache.insert(dev.id.clone());
+            }
+        }
+        Ok(tidied)
     })
 }
 
-/// Pairs a nearby device (no-PIN pairing). `Err("pin")` when it needs a PIN or a confirmation Lucent cannot show:
-/// the UI then opens Windows' Bluetooth page.
+/// Pairs a recently scanned nearby device (no-PIN pairing, validated against `RECENT_NEARBY_IDS` per SEC-21).
 pub fn pair(id: &str) -> Result<(), String> {
     use windows::Devices::Enumeration::DevicePairingResultStatus as S;
+    if id.is_empty() || id.len() > 260 || !RECENT_NEARBY_IDS.lock().contains(id) {
+        return Err("bluetooth device was not seen in a recent nearby scan".into());
+    }
     let status = with_com(|| DeviceInformation::CreateFromIdAsync(&HSTRING::from(id))?.join()?.Pairing()?.PairAsync()?.join()?.Status())?;
     match status {
-        S::Paired | S::AlreadyPaired => Ok(()),
+        S::Paired | S::AlreadyPaired => {
+            RECENT_NEARBY_IDS.lock().remove(id);
+            Ok(())
+        }
         S::AuthenticationFailure | S::AuthenticationNotAllowed | S::RejectedByHandler | S::PairingCanceled | S::NoSupportedProfiles => Err("pin".into()),
         other => Err(format!("pairing failed ({})", other.0)),
     }

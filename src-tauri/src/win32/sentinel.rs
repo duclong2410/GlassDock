@@ -34,13 +34,16 @@ use super::brightness;
 /// `dbt.h`: a device (here a volume, broadcast to every top-level window) arrived / was removed.
 const DBT_DEVICEARRIVAL: u32 = 0x8000;
 const DBT_DEVICEREMOVECOMPLETE: u32 = 0x8004;
+const PBT_APMRESUMESUSPEND: u32 = 0x0007;
+const PBT_APMRESUMEAUTOMATIC: u32 = 0x0012;
+const WM_SETTINGCHANGE_MSG: u32 = 0x001A;
+const SPI_SETDESKWALLPAPER_PARAM: usize = 0x0014;
 use windows::core::w;
 
 use super::taskbar;
 
 pub const HOTKEY_RESTORE_ID: i32 = 0x4C42; // "LB"
 pub const HOTKEY_SEARCH_ID: i32 = 0x4C53; // "LS"
-pub const HOTKEY_REPORT_ID: i32 = 0x4C52; // "LR"
 /// Apply the wanted appbars (`appbar::sync`) on this thread.
 const WM_APP_APPBARS: u32 = WM_APP + 0x30;
 /// Register (wParam 1) or release (0) Alt+Space on this thread: a hotkey belongs to the thread of its window.
@@ -58,10 +61,12 @@ pub enum SentinelEvent {
     /// The laptop panel's brightness changed outside Lucent (Fn keys, Windows' slider), in percent.
     BrightnessChanged(u32),
     ForegroundChanged(isize),
-    /// Alt+Space (`searchHotkey`): open Lucent search.
+    /// Alt+Space (`searchHotkey`): open Lucent Safe search.
     SearchHotkey,
-    /// Ctrl+Alt+Shift+B: snapshot Lucent's state, then open the bug report.
-    BugReportHotkey,
+    /// System resumed from sleep / suspend: re-verify layout and taskbar state.
+    SystemResumed,
+    /// Desktop wallpaper changed (SPI_SETDESKWALLPAPER): refresh static glass refraction.
+    WallpaperChanged,
 }
 
 type Callback = Box<dyn Fn(SentinelEvent) + Send + Sync>;
@@ -139,10 +144,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             dispatch(SentinelEvent::EmergencyRestore);
             LRESULT(0)
         }
-        WM_HOTKEY if wparam.0 as i32 == HOTKEY_REPORT_ID => {
-            dispatch(SentinelEvent::BugReportHotkey);
-            LRESULT(0)
-        }
         WM_HOTKEY if wparam.0 as i32 == HOTKEY_SEARCH_ID => {
             dispatch(SentinelEvent::SearchHotkey);
             LRESULT(0)
@@ -161,12 +162,23 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             LRESULT(1)
         }
         WM_ENDSESSION => {
-            taskbar::restore();
+            if wparam.0 != 0 {
+                taskbar::restore();
+                dispatch(SentinelEvent::SessionEnding);
+            }
             LRESULT(0)
         }
         WM_DEVICECHANGE if matches!(wparam.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => {
             dispatch(SentinelEvent::DevicesChanged);
             LRESULT(1)
+        }
+        WM_POWERBROADCAST if matches!(wparam.0 as u32, PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC) => {
+            dispatch(SentinelEvent::SystemResumed);
+            LRESULT(1)
+        }
+        WM_SETTINGCHANGE_MSG if wparam.0 == SPI_SETDESKWALLPAPER_PARAM => {
+            dispatch(SentinelEvent::WallpaperChanged);
+            LRESULT(0)
         }
         WM_POWERBROADCAST if wparam.0 as u32 == PBT_POWERSETTINGCHANGE && lparam.0 != 0 => {
             let setting = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
@@ -271,11 +283,7 @@ pub fn start(callback: Callback) {
                 MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                 u32::from(b'R'),
             ) {
-                eprintln!("[lucent] could not register Ctrl+Alt+Shift+R: {err}");
-            }
-            // Bug report: snapshot taken on the press, before anything opens (a glitch is still on screen).
-            if let Err(err) = RegisterHotKey(Some(hwnd), HOTKEY_REPORT_ID, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'B')) {
-                eprintln!("[lucent] could not register Ctrl+Alt+Shift+B: {err}");
+                eprintln!("[lucent-safe] could not register Ctrl+Alt+Shift+R: {err}");
             }
 
             // Out of context: Windows posts the event to this thread's queue, nothing is loaded
@@ -312,7 +320,6 @@ pub fn start(callback: Callback) {
             HWND_SENTINEL.store(0, Ordering::SeqCst);
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_RESTORE_ID);
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_SEARCH_ID);
-            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_REPORT_ID);
             let _ = DestroyWindow(hwnd);
         })
         .expect("spawn sentinel thread");

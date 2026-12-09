@@ -84,19 +84,35 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
 }
 
-/// Ctrl+Win held, `keys` tapped one by one (Windows animates each switch), then released.
+struct ModifierGuard {
+    held: bool,
+}
+
+impl Drop for ModifierGuard {
+    fn drop(&mut self) {
+        if self.held {
+            let release = [key(VK_LWIN, true), key(VK_LCONTROL, true)];
+            let _ = unsafe { SendInput(&release, std::mem::size_of::<INPUT>() as i32) };
+        }
+    }
+}
+
+/// Ctrl+Win held, `keys` tapped one by one (Windows animates each switch), then released via RAII guard.
 fn chord(keys: &[VIRTUAL_KEY]) -> Result<(), String> {
     let send = |inputs: &[INPUT]| unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) } as usize == inputs.len();
     if !send(&[key(VK_LCONTROL, false), key(VK_LWIN, false)]) {
+        // Still try releasing in case only the first key succeeded.
+        let _ = send(&[key(VK_LWIN, true), key(VK_LCONTROL, true)]);
         return Err("Windows blocked the shortcut".into());
     }
+    let mut guard = ModifierGuard { held: true };
     let mut ok = true;
     for &k in keys {
         ok &= send(&[key(k, false), key(k, true)]);
         std::thread::sleep(std::time::Duration::from_millis(70));
     }
-    // Always release the modifiers, even after a refused tap.
     ok &= send(&[key(VK_LWIN, true), key(VK_LCONTROL, true)]);
+    guard.held = false;
     if ok { Ok(()) } else { Err("Windows blocked the shortcut".into()) }
 }
 
