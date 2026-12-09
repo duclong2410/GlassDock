@@ -15,17 +15,18 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
       # The local build cache path (C:/BuildCache) is for the dev machine only.
-      - run: Remove-Item -Recurse -Force .cargo
-      - run: npm ci
+      - run: if (Test-Path .cargo) { Remove-Item -Recurse -Force .cargo }
+      - run: npm ci --ignore-scripts
+      - name: Build standalone guardian sidecar
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path src-tauri/guardian/Cargo.toml
+          New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null
+          Copy-Item -LiteralPath src-tauri/guardian/target/release/lucent-safe-guardian.exe -Destination src-tauri/binaries/lucent-safe-guardian-x86_64-pc-windows-msvc.exe -Force
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Lucent ${{ github.ref_name }}
-          releaseDraft: false
-          includeUpdaterJson: true
-          # The updater must run the NSIS setup: its hook retires a pre-rename WinGloss / WinGlass install.
-          updaterJsonPreferNsis: true
+          releaseName: Lucent Safe Edition ${{ github.ref_name }}
+          releaseDraft: true

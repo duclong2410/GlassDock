@@ -30,7 +30,7 @@ assert.ok(springStep(0, 0, 50, 45, 1 / 60)[1] > 0);
 // « Clair ↔ Givré »: blur and tint rise and refraction / clarity / rim fall monotonically.
 const radius = (p) => p.offset * 2 ** p.levels;
 let prev = frostPreset("liquid-glass", 0);
-assert.ok(radius(prev) >= 2 && radius(prev) <= 2.5 && prev.tint <= 0.02 && prev.vibrancy === 1.38);
+assert.ok(radius(prev) >= 2 && radius(prev) <= 2.5 && prev.tint <= 0.02 && prev.vibrancy === 1.3);
 for (let i = 1; i <= 20; i++) {
   const p = frostPreset("liquid-glass", i / 20);
   assert.ok(radius(p) > radius(prev) && p.tint > prev.tint, `frost rises at ${i / 20}`);
@@ -42,7 +42,8 @@ assert.ok(radius(prev) > 160 && prev.tint > 0.5);
 // The matte theme is never fully clear; out-of-range / missing levels are clamped to sane values.
 assert.ok(frostPreset("matte-glass", 0).tint > frostPreset("liquid-glass", 0.4).tint);
 assert.deepEqual(frostPreset("liquid-glass", 7), frostPreset("liquid-glass", 1));
-assert.deepEqual(frostPreset(undefined, Number.NaN), frostPreset("liquid-glass", 0.2));
+assert.deepEqual(frostPreset(undefined, Number.NaN), frostPreset("frosted", 0.2));
+assert.ok(radius(frostPreset("frosted", 0.2)) > 2 && brightDiffusion(frostPreset("frosted", 0.2), 1).gauss > frostPreset("frosted", 0.2).gauss);
 // The default is crystal clear: barely any blur and a thin veil.
 assert.ok(radius(frostPreset("liquid-glass", 0.2)) < 6 && frostPreset("liquid-glass", 0.2).tint < 0.05);
 // Clear quarter: near-crystal; midpoint: low tint and ~45% less blur than v0.4.1 (31.7px).

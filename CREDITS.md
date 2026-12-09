@@ -20,4 +20,4 @@ No Orchard Core source code, assets or text are included in Lucent.
 ## Libraries
 
 Runtime dependencies keep their own licenses, listed in `package.json` and `src-tauri/Cargo.toml`
-(Tauri, React, lucide-react, the `windows` crate, rusqlite, reqwest and the others).
+(Tauri, React, lucide-react, the `windows` crate, rusqlite and the others).

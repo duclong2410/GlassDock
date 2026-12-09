@@ -221,15 +221,15 @@ mod tests {
     ];
 
     #[test]
-    fn every_ui_language_parses_and_french_is_the_default() {
+    fn every_ui_language_parses_and_english_is_the_default() {
         for (i, code) in CODES.iter().enumerate() {
             assert_eq!(Lang::parse(code), LANGS[i]);
             assert_eq!(LANGS[i] as usize, i, "LANGS out of order at {code}");
         }
         assert_eq!(Lang::parse("EN"), Lang::En);
         assert_eq!(Lang::parse("de"), Lang::De);
-        assert_eq!(Lang::parse(""), Lang::Fr);
-        assert_eq!(Lang::parse("xx"), Lang::Fr);
+        assert_eq!(Lang::parse(""), Lang::En);
+        assert_eq!(Lang::parse("xx"), Lang::En);
     }
 
     #[test]

@@ -1447,27 +1447,6 @@ pub(crate) fn shell_open_show(target: String, args: Option<&'static str>, show: 
         .map_err(|_| "launch thread panicked".to_string())?
 }
 
-/// Win+X style launch on its own STA thread (same reasons as `launch`): `verb` is "open" or
-/// "runas" (UAC prompt), `show` is SW_HIDE for console tools such as shutdown.exe.
-pub fn shell_exec_sta(verb: &'static str, target: &'static str, args: Option<&'static str>, show: SHOW_WINDOW_CMD) -> Result<(), String> {
-    std::thread::Builder::new()
-        .name("lucent-winx".into())
-        .spawn(move || {
-            unsafe {
-                let _ = AllowSetForegroundWindow(ASFW_ANY);
-            }
-            let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-            let out = shell_exec(verb, target, args, show);
-            if hr.is_ok() {
-                unsafe { CoUninitialize() };
-            }
-            out
-        })
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|_| "launch thread panicked".to_string())?
-}
-
 /// Folder of an absolute `.exe` path (None for bare names such as `explorer.exe`, URLs, shortcuts).
 pub fn working_dir(target: &str) -> Option<String> {
     let path = Path::new(target);

@@ -280,9 +280,9 @@ pub fn user_display_name(window: WebviewWindow) -> Result<String, String> {
 // ---------------------------------------------------------------------------------------------
 
 const DISALLOWED_TARGET_EXTS: &[&str] = &[
-    "url", "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "reg", "scr",
-    "cpl", "msc", "pif", "jar", "chm", "hta", "com", "inf", "scf", "sct", "iso", "vhd", "vhdx", "diagcab", "application",
-    "appref-ms", "docm", "xlsm", "pptm",
+    "url", "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "py", "pyw",
+    "msi", "msp", "reg", "scr", "cpl", "msc", "pif", "jar", "chm", "hta", "com", "inf", "scf", "sct",
+    "iso", "vhd", "vhdx", "diagcab", "application", "appref-ms", "docm", "xlsm", "pptm",
 ];
 
 fn has_disallowed_ext(path: &str) -> bool {
@@ -302,12 +302,16 @@ fn is_valid_aumid(aumid: &str) -> bool {
         && !aumid.chars().any(|c| c.is_control())
 }
 
+fn is_user_picked(path: &str) -> bool {
+    USER_PICKED_PATHS.lock().contains(&path.to_ascii_lowercase())
+}
+
 fn is_pinned_or_picked(path: &str) -> bool {
     let pinned = apps_enum::pins().into_iter().any(|p| p.target.eq_ignore_ascii_case(path));
     if pinned {
         return true;
     }
-    USER_PICKED_PATHS.lock().contains(&path.to_ascii_lowercase())
+    is_user_picked(path)
 }
 
 fn is_running_dock_app(path: &str) -> bool {
@@ -421,18 +425,23 @@ pub async fn pin_app(
     if target.chars().count() > 520 || icon_key.chars().count() > 520 || name.chars().count() > 160 {
         return Err("pin metadata exceeds maximum length".into());
     }
-    let valid_target = target.starts_with(app_search::APPS_FOLDER_PREFIX)
-        .then(|| is_valid_aumid(&target[app_search::APPS_FOLDER_PREFIX.len()..]))
-        .unwrap_or_else(|| is_safe_local_path(&target) && !has_disallowed_ext(&target));
-    if !valid_target {
-        return Err("only safe local programs or packaged apps can be pinned".into());
-    }
     if !icon_key.is_empty()
         && !icon_key.starts_with(app_search::APPS_FOLDER_PREFIX)
         && !is_safe_local_path(&icon_key)
     {
         return Err("icon key must be a safe local path".into());
     }
+    let verify_target = target.clone();
+    blocking(move || {
+        check_target_inner(
+            &verify_target,
+            app_search::is_indexed,
+            apps_enum::web_app_in_start,
+            is_user_picked,
+            is_running_dock_app,
+        )
+    })
+    .await?;
     let lookup = target.clone();
     let exe = blocking(move || Ok(apps_enum::target_exe(&lookup))).await?;
     let mut pins = apps_enum::pins();
@@ -475,10 +484,10 @@ pub async fn pin_paths(window: WebviewWindow, state: State<'_, AppState>, paths:
                 continue;
             }
         }
-        USER_PICKED_PATHS.lock().insert(path.to_ascii_lowercase());
         let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("App").to_string();
-        pin_app(window.clone(), state.clone(), path.clone(), name, path).await?;
-        added += 1;
+        if pin_app(window.clone(), state.clone(), path.clone(), name, path).await.is_ok() {
+            added += 1;
+        }
     }
     if added == 0 {
         Err("not a safe local program (.exe or .lnk)".into())
@@ -562,6 +571,7 @@ const ALLOWED_LOCAL_URIS: &[&str] = &[
     "ms-clock:",
     "ms-settings:",
     "ms-settings:network-wifi",
+    "ms-settings:network-ethernet",
     "ms-settings:bluetooth",
     "ms-settings:sound",
     "ms-settings:display",
@@ -573,7 +583,9 @@ const ALLOWED_LOCAL_URIS: &[&str] = &[
     "ms-settings:windowsupdate",
     "ms-settings:personalization-taskbar",
     "ms-settings:privacy-microphone",
+    "ms-settings:privacy-location",
     "ms-settings:appsfeatures",
+    "ms-settings:yourinfo",
     "ms-settings:about",
 ];
 
@@ -1359,6 +1371,7 @@ mod upgrade_tests {
         assert!(check_target_inner(r"\\attacker\share\evil.exe", |_| true, |_| false, |_| false, |_| false).is_err());
         assert!(check_target_inner(r"C:\Windows\notepad.exe", |_| false, |_| false, |_| false, |_| false).is_err());
         assert!(check_target_inner(r"C:\Temp\evil.bat", |_| true, |_| false, |_| true, |_| false).is_err());
+        assert!(check_target_inner(r"C:\Temp\evil.py", |_| true, |_| false, |_| true, |_| false).is_err());
         assert!(check_target_inner(r"C:\Temp\site.url", |_| true, |_| false, |_| true, |_| false).is_err());
     }
 
@@ -1368,6 +1381,8 @@ mod upgrade_tests {
         assert!(validate_open_target("http://localhost:8080").is_err());
         assert!(validate_open_target("ms-settings:developers").is_err());
         assert!(validate_open_target("ms-settings:network-wifi").is_ok());
+        assert!(validate_open_target("ms-settings:privacy-location").is_ok());
+        assert!(validate_open_target("ms-settings:yourinfo").is_ok());
         assert!(validate_open_target("downloads").is_ok());
     }
 

@@ -128,6 +128,8 @@ export interface Settings {
   windowAnimationStyle: WindowAnimationStyle;
   windowAnimationSpeed: WindowAnimationSpeed;
   glassRefraction?: number;
+  sunLatitude?: number;
+  sunLongitude?: number;
 }
 
 export type WindowAnimationStyle = "genie" | "pop" | "glide" | "windows" | "none";

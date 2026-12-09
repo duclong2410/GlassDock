@@ -31,9 +31,9 @@ assert.deepEqual(good.layout, [{ widgetId: "apps", span: "auto" }, { widgetId: "
 assert.equal(code(() => parseRecipe("{", sizesOf)), "json");
 assert.equal(code(() => parseRecipe("[]", sizesOf)), "format");
 assert.equal(code(() => parseRecipe(JSON.stringify({ format: "other", version: 1 }), sizesOf)), "format");
-// Files exported under the former names (WinGloss, WinGlass) still import, normalized to the new format.
+// Legacy WinGloss / WinGlass formats are intentionally rejected in Safe Edition.
 for (const format of ["wingloss-recipe", "winglass-recipe"]) {
-  assert.equal(parseRecipe(JSON.stringify({ format, version: 1, layout: [{ widgetId: "clock" }] }), sizesOf).format, "lucent-recipe");
+  assert.equal(code(() => parseRecipe(JSON.stringify({ format, version: 1, layout: [{ widgetId: "clock" }] }), sizesOf)), "format");
 }
 assert.equal(code(() => parseRecipe(JSON.stringify({ format: "lucent-recipe", version: 2 }), sizesOf)), "version");
 assert.equal(code(() => parseRecipe(JSON.stringify({ format: "lucent-recipe", version: 1, layout: [{ widgetId: "nope" }] }), sizesOf)), "empty");

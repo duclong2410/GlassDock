@@ -17,6 +17,16 @@
     Sleep 500
     IntOp $R7 $R7 + 1
   ${LoopUntil} $R7 >= 20
+  StrCpy $R7 0
+  ${Do}
+    nsExec::Exec 'cmd /c tasklist /FI "IMAGENAME eq lucent-safe-guardian.exe" /NH | find /I "lucent-safe-guardian.exe"'
+    Pop $R6
+    ${If} $R6 != 0
+      ${Break}
+    ${EndIf}
+    Sleep 250
+    IntOp $R7 $R7 + 1
+  ${LoopUntil} $R7 >= 20
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL

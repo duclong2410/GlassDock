@@ -816,7 +816,11 @@ fn open_target(t: &Target) -> Result<Outcome, String> {
     }
     // Packaged apps (WindowsApps) cannot be started from their image path.
     let packaged = t.exe.to_ascii_lowercase().contains("\\windowsapps\\");
-    if !packaged && Path::new(&t.exe).is_file() && apps_enum::shell_open(&t.exe, None).is_ok() {
+    if !packaged
+        && crate::win32::is_safe_local_path(&t.exe)
+        && Path::new(&t.exe).is_file()
+        && apps_enum::shell_open(&t.exe, None).is_ok()
+    {
         return Ok(Outcome::Launched);
     }
     if let Some(w) = main_window(&windows, false) {

@@ -138,17 +138,11 @@ fn validated_wallpaper_path() -> Option<(PathBuf, &'static str, u64, u64)> {
         return None;
     }
     let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
-    let mime_from_ext = match ext.as_deref() {
-        Some(e) if ALLOWED_EXTS.contains(&e) => match e {
-            "png" => Some("image/png"),
-            "jpg" | "jpeg" => Some("image/jpeg"),
-            "bmp" => Some("image/bmp"),
-            "webp" => Some("image/webp"),
-            _ => None,
-        },
-        None if is_transcoded_wallpaper(&path) => None,
+    match ext.as_deref() {
+        Some(e) if ALLOWED_EXTS.contains(&e) => {}
+        None if is_transcoded_wallpaper(&path) => {}
         _ => return None,
-    };
+    }
 
     let mut head = [0u8; 16];
     let n = {
@@ -156,7 +150,7 @@ fn validated_wallpaper_path() -> Option<(PathBuf, &'static str, u64, u64)> {
         let mut f = std::fs::File::open(&path).ok()?;
         f.read(&mut head).ok()?
     };
-    let mime = sniff_image_mime(&head[..n]).or(mime_from_ext)?;
+    let mime = sniff_image_mime(&head[..n])?;
     let mtime = meta
         .modified()
         .ok()
@@ -267,5 +261,7 @@ mod tests {
         assert_eq!(sniff_image_mime(b"BM\x00\x00"), Some("image/bmp"));
         assert_eq!(sniff_image_mime(b"RIFF\x00\x00\x00\x00WEBP"), Some("image/webp"));
         assert_eq!(sniff_image_mime(b"<svg><script>"), None);
+        assert_eq!(sniff_image_mime(b"not a real png"), None);
+        assert_eq!(sniff_image_mime(b""), None);
     }
 }

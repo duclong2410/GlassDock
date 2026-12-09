@@ -161,7 +161,7 @@ function FooterButton({ icon: Icon, label, onClick, testId, expanded }: { icon: 
 
 // shortcut: labels are the requested French strings, not i18n keys; move them to translations.ts if the menu must follow the UI language.
 const WINX = [
-  "apps", "power-options", "eventvwr", "system", "devmgmt", "network", "diskmgmt", "compmgmt", "terminal", "terminal-admin",
+  "apps", "power-options", "eventvwr", "system", "devmgmt", "network", "diskmgmt", "compmgmt", "terminal",
   null,
   "taskmgr", "settings", "explorer", "search", "run",
   null,
