@@ -434,7 +434,7 @@ pub fn resolve_shortcut_target(path: &str) -> Option<String> {
         return None;
     }
     let owned = path.to_string();
-    with_com(move || resolve_shortcut(Path::new(&owned)))
+    with_com(move || resolve_shortcut(Path::new(&owned))).flatten()
 }
 
 /// Target and arguments of a `.lnk` (a browser shortcut may carry `--profile-directory="Profile 1"`).
@@ -1013,7 +1013,8 @@ fn prune_disk_icon_cache(dir: &Path) {
         return;
     }
     entries.sort_by_key(|(t, _)| *t);
-    for (_, p) in entries.into_iter().take(entries.len().saturating_sub(DISK_ICON_CACHE_KEEP)) {
+    let drop_count = entries.len().saturating_sub(DISK_ICON_CACHE_KEEP);
+    for (_, p) in entries.into_iter().take(drop_count) {
         let _ = std::fs::remove_file(p);
     }
 }

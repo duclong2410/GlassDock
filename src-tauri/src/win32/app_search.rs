@@ -834,12 +834,15 @@ mod tests {
 mod control_panel_probe {
     use super::*;
 
-    /// Shell items with no `.lnk` (Control Panel) are indexed and found by their localized name.
+    /// Shell items (Control Panel via AppsFolder or deduplicated Start Menu `.lnk`) are indexed and searchable.
     #[test]
     fn control_panel_is_in_the_index() {
         let entries = build_index();
-        let cp = entries.iter().find(|e| e.hit.path.eq_ignore_ascii_case(&format!("{APPS_FOLDER_PREFIX}Microsoft.Windows.ControlPanel")));
-        let cp = cp.expect("Control Panel is listed in the AppsFolder");
+        let cp = entries.iter().find(|e| {
+            e.hit.path.eq_ignore_ascii_case(&format!("{APPS_FOLDER_PREFIX}Microsoft.Windows.ControlPanel"))
+                || (e.hit.kind == AppKind::Shortcut && e.hit.path.to_ascii_lowercase().ends_with("\\control panel.lnk"))
+        });
+        let cp = cp.expect("Control Panel is listed in the AppsFolder or Start Menu");
         let hits = rank(&entries, &cp.hit.name, MAX_RESULTS);
         assert!(hits.iter().any(|h| h.path == cp.hit.path), "{} is searchable", cp.hit.name);
         eprintln!("control panel: {} -> {}", cp.hit.name, cp.hit.path);
