@@ -195,6 +195,7 @@ export interface AppEvents {
   "media:state": MediaState & { coverKept?: boolean };
   "audio:state": AudioState;
   "apps:foreground": number;
+  "pins:changed": null;
   /** A volume arrived or was removed (USB widget re-lists). */
   "usb:changed": null;
   /** The laptop panel's brightness changed outside Lucent (Fn keys, Windows' slider), in percent. */

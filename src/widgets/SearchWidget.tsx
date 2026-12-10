@@ -112,7 +112,7 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
     const at = { x: e.clientX, y: e.clientY };
     ipc
       .listApps()
-      .then((apps) => setCtx({ ...at, hit, pinned: apps.some((a) => a.pinnedPath === hit.path) }))
+      .then((apps) => setCtx({ ...at, hit, pinned: apps.some((a) => a.pinnedPath?.toLowerCase() === hit.path.toLowerCase()) }))
       .catch((err) => setError(errorMessage(err)));
   };
 

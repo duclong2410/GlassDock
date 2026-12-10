@@ -259,6 +259,11 @@ pub fn run() {
             commands::launch_new_window,
         ])
         .on_window_event(|window, event| match event {
+            WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                if window_manager::is_dock_label(window.label()) {
+                    commands::record_user_dropped_paths(paths);
+                }
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 if window_manager::modal_spec(window.label(), Lang::En).is_none() {
                     api.prevent_close();

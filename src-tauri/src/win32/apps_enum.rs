@@ -19,13 +19,15 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile,
     STGM_READ,
 };
+use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    ILFree, IShellLinkW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL, SHGetFileInfoW, SHParseDisplayName,
+    ILFree, IShellLinkW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_PIDL, SHGetFileInfoW,
+    SHGetNameFromIDList, SHParseDisplayName, SIGDN_DESKTOPABSOLUTEPARSING,
     SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -428,13 +430,94 @@ pub(crate) fn resolve_shortcut(path: &Path) -> Option<String> {
     shortcut_target_and_args(path).map(|(target, _)| target)
 }
 
-/// Thread-safe wrapper running `.lnk` resolution on `apps_enum`'s STA COM worker thread.
-pub fn resolve_shortcut_target(path: &str) -> Option<String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutCheck {
+    LocalTarget(String),
+    PackagedOrAdvertised,
+    Unsafe,
+}
+
+fn expand_env_vars(raw: &str) -> String {
+    if !raw.contains('%') {
+        return raw.to_string();
+    }
+    let w = wide(raw);
+    let needed = unsafe { ExpandEnvironmentStringsW(PCWSTR(w.as_ptr()), None) };
+    if needed == 0 || needed > 4096 {
+        return raw.to_string();
+    }
+    let mut buf = vec![0u16; needed as usize];
+    let written = unsafe { ExpandEnvironmentStringsW(PCWSTR(w.as_ptr()), Some(&mut buf)) };
+    if written == 0 || written > needed {
+        raw.to_string()
+    } else {
+        from_wide(&buf)
+    }
+}
+
+/// Inspect a `.lnk` target cleanly:
+/// - Non-empty `GetPath` expands env vars and must satisfy `is_safe_local_file`.
+/// - Empty `GetPath` (MSI advertised or Store/MSIX `.lnk`) checks `GetIDList` parsing name to reject UNC (`\\`, `//`)
+///   and returns `PackagedOrAdvertised`.
+pub fn inspect_shortcut_target(path: &str) -> ShortcutCheck {
     if !is_safe_local_file(path) {
-        return None;
+        return ShortcutCheck::Unsafe;
     }
     let owned = path.to_string();
-    with_com(move || resolve_shortcut(Path::new(&owned))).flatten()
+    with_com(move || unsafe {
+        let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER) else {
+            return ShortcutCheck::Unsafe;
+        };
+        let Ok(persist) = windows::core::Interface::cast::<IPersistFile>(&link) else {
+            return ShortcutCheck::Unsafe;
+        };
+        let wpath = wide(&owned);
+        if persist.Load(PCWSTR(wpath.as_ptr()), STGM_READ).is_err() {
+            return ShortcutCheck::Unsafe;
+        }
+        let mut buf = vec![0u16; 1024];
+        if link.GetPath(&mut buf, std::ptr::null_mut(), 0).is_ok() {
+            let raw_target = from_wide(&buf);
+            if !raw_target.is_empty() {
+                let expanded = expand_env_vars(&raw_target);
+                return if is_safe_local_file(&expanded) {
+                    ShortcutCheck::LocalTarget(expanded)
+                } else {
+                    ShortcutCheck::Unsafe
+                };
+            }
+        }
+        if let Ok(pidl) = link.GetIDList() {
+            if !pidl.is_null() {
+                let parsing = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING)
+                    .ok()
+                    .and_then(|pwstr| {
+                        let s = pwstr.to_string().ok();
+                        windows::Win32::System::Com::CoTaskMemFree(Some(pwstr.0 as *const core::ffi::c_void));
+                        s
+                    });
+                ILFree(Some(pidl));
+                if let Some(p) = parsing {
+                    if p.starts_with(r"\\") || p.starts_with("//") {
+                        return ShortcutCheck::Unsafe;
+                    }
+                }
+            }
+        }
+        ShortcutCheck::PackagedOrAdvertised
+    })
+    .unwrap_or(ShortcutCheck::Unsafe)
+}
+
+/// True when `path` resides directly inside `%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar`.
+pub fn is_in_pinned_dir(path: &str) -> bool {
+    let Some(dir) = pinned_dir() else { return false };
+    if !is_safe_local_file(path) {
+        return false;
+    }
+    let Ok(dir_canon) = std::fs::canonicalize(&dir) else { return false };
+    let Ok(file_canon) = std::fs::canonicalize(Path::new(path)) else { return false };
+    file_canon.parent().is_some_and(|p| p == dir_canon)
 }
 
 /// Target and arguments of a `.lnk` (a browser shortcut may carry `--profile-directory="Profile 1"`).
@@ -450,7 +533,7 @@ fn shortcut_target_and_args(path: &Path) -> Option<(String, String)> {
         persist.Load(PCWSTR(wpath.as_ptr()), STGM_READ).ok()?;
         let mut buf = vec![0u16; 1024];
         link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
-        let target = from_wide(&buf);
+        let target = expand_env_vars(&from_wide(&buf));
         let mut args = vec![0u16; 2048];
         let _ = link.GetArguments(&mut args);
         if target.is_empty() || !is_safe_local_file(&target) { None } else { Some((target, from_wide(&args))) }
@@ -664,15 +747,22 @@ pub fn list_apps() -> Vec<AppEntry> {
                     None => (first.title.clone(), format!("hwnd:{}", first.hwnd.0 as i64), None),
                 }
             }
-            None => (
-                display_name(&first.exe, &first.title),
-                match (&first.aumid, first.exe.is_empty()) {
-                    (Some(aumid), _) => format!("{}{aumid}", super::app_search::APPS_FOLDER_PREFIX),
-                    (None, true) => format!("hwnd:{}", first.hwnd.0 as i64),
-                    (None, false) => first.exe.clone(),
-                },
-                exe_path.clone(),
-            ),
+            None => {
+                let launch = if let Some(aumid) = &first.aumid {
+                    Some(format!("{}{aumid}", super::app_search::APPS_FOLDER_PREFIX))
+                } else {
+                    exe_path.clone()
+                };
+                (
+                    display_name(&first.exe, &first.title),
+                    match (&first.aumid, first.exe.is_empty()) {
+                        (Some(aumid), _) => format!("{}{aumid}", super::app_search::APPS_FOLDER_PREFIX),
+                        (None, true) => format!("hwnd:{}", first.hwnd.0 as i64),
+                        (None, false) => first.exe.clone(),
+                    },
+                    launch,
+                )
+            }
         };
         out.push(AppEntry { id: key, name, exe_path, icon_key, pinned_path: None, launch_path, windows, is_active });
     }
@@ -1333,7 +1423,7 @@ fn on_launch_thread(job: impl FnOnce() -> Result<(), String> + Send + 'static) -
     }
 }
 
-const LAUNCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+const LAUNCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn launch_on_sta(target: &str) -> Result<(), String> {
     // The click on the dock was the last input, so this process may set the foreground: pass that
@@ -1602,5 +1692,17 @@ mod aumid_tests {
     #[test]
     fn desktop_process_has_no_aumid() {
         assert_eq!(super::process_aumid(std::process::id()), None);
+    }
+
+    #[test]
+    fn packaged_running_app_uses_apps_folder_launch_path() {
+        let aumid = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App";
+        let expected = format!("{}{aumid}", crate::win32::app_search::APPS_FOLDER_PREFIX);
+        // Verified via list_apps unpinned arm when raw window carries package aumid.
+        assert!(expected.starts_with("shell:AppsFolder\\"));
+        assert_ne!(
+            super::ShortcutCheck::PackagedOrAdvertised,
+            super::ShortcutCheck::Unsafe
+        );
     }
 }

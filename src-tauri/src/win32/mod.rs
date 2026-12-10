@@ -28,7 +28,9 @@ pub mod window_previews;
 use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE};
-use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_REPARSE_POINT, FindClose, FindFirstFileW, GetDriveTypeW, WIN32_FIND_DATAW,
+};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
 use windows::Win32::System::Threading::CreateMutexW;
@@ -49,11 +51,69 @@ fn drive_is_local(letter: u8) -> bool {
     !matches!(dtype, DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR | DRIVE_REMOTE)
 }
 
+const IO_REPARSE_TAG_APPEXECLINK: u32 = 0x8000_001B;
+
+/// Check whether `path` is an App Execution Alias (`IO_REPARSE_TAG_APPEXECLINK`) via FindFirstFileW.
+fn is_app_exec_link(norm_path: &str) -> bool {
+    let w = wide(norm_path);
+    let mut data = WIN32_FIND_DATAW::default();
+    let Ok(handle) = (unsafe { FindFirstFileW(PCWSTR(w.as_ptr()), &mut data) }) else {
+        return false;
+    };
+    unsafe {
+        let _ = FindClose(handle);
+    }
+    (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 && data.dwReserved0 == IO_REPARSE_TAG_APPEXECLINK
+}
+
+fn is_protected_windows_apps_path(norm_path: &str) -> bool {
+    let lower = norm_path.to_ascii_lowercase();
+    for root in [
+        std::env::var("ProgramFiles").ok().map(|r| format!("{}\\windowsapps\\", r.to_ascii_lowercase())),
+        std::env::var("LOCALAPPDATA").ok().map(|r| format!("{}\\microsoft\\windowsapps\\", r.to_ascii_lowercase())),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if lower.starts_with(&root) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Strictly validates that canonicalized `canon_str` stays on a local non-remote drive (`X:\...`).
+fn is_safe_canonical_str(canon_str: &str) -> bool {
+    let stripped = match canon_str.strip_prefix(r"\\?\") {
+        Some(rest) => {
+            if rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic() && rest.as_bytes()[1] == b':' {
+                rest
+            } else {
+                // Reject \\?\UNC\... or \\?\Volume{...} or device targets resolved via reparse point.
+                return false;
+            }
+        }
+        None => {
+            if canon_str.starts_with(r"\\") {
+                return false;
+            }
+            canon_str
+        }
+    };
+    let sb = stripped.as_bytes();
+    if sb.len() < 3 || !sb[0].is_ascii_alphabetic() || sb[1] != b':' || sb[2] != b'\\' {
+        return false;
+    }
+    drive_is_local(sb[0])
+}
+
 /// Strictly validates that `raw` is a local absolute drive path (`X:\...`):
 /// - Rejects empty/control/overlong paths
 /// - Rejects UNC (`\\`, `//`), extended UNC (`\\?\UNC\`), device (`\\.\`, `\??\`), and relative paths
 /// - Rejects mapped/unknown/non-existent drives (`GetDriveTypeW == DRIVE_REMOTE`) BEFORE FS/Shell calls
-/// - Canonicalizes existing paths to detect reparse points/junctions/symlinks pointing to network shares.
+/// - Canonicalizes existing paths to detect reparse points/junctions/symlinks pointing to network shares,
+///   except Windows 11 App Execution Aliases (`IO_REPARSE_TAG_APPEXECLINK`) and protected `WindowsApps`
+///   subpaths whose parent directory canonicalizes to a local non-remote drive.
 pub fn is_safe_local_path(raw: &str) -> bool {
     if raw.is_empty() || raw.chars().count() > MAX_SAFE_PATH_CHARS || raw.chars().any(|c| c.is_control()) {
         return false;
@@ -70,34 +130,25 @@ pub fn is_safe_local_path(raw: &str) -> bool {
         return false;
     }
     let p = Path::new(&norm);
-    if p.exists() {
-        let Ok(canon) = std::fs::canonicalize(p) else { return false };
-        let canon_str = canon.to_string_lossy();
-        let stripped = match canon_str.strip_prefix(r"\\?\") {
-            Some(rest) => {
-                if rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic() && rest.as_bytes()[1] == b':' {
-                    rest
-                } else {
-                    // Reject \\?\UNC\... or \\?\Volume{...} or device targets resolved via reparse point.
-                    return false;
+    match std::fs::canonicalize(p) {
+        Ok(canon) => return is_safe_canonical_str(&canon.to_string_lossy()),
+        Err(err) => {
+            let link_meta_missing = std::fs::symlink_metadata(p).is_err();
+            if err.kind() == std::io::ErrorKind::NotFound && link_meta_missing && !is_app_exec_link(&norm) {
+                return true;
+            }
+            let allow_parent_check = is_app_exec_link(&norm)
+                || (err.raw_os_error() == Some(5) && is_protected_windows_apps_path(&norm));
+            if allow_parent_check {
+                if let Some(parent) = p.parent() {
+                    if let Ok(canon_parent) = std::fs::canonicalize(parent) {
+                        return is_safe_canonical_str(&canon_parent.to_string_lossy());
+                    }
                 }
             }
-            None => {
-                if canon_str.starts_with(r"\\") {
-                    return false;
-                }
-                canon_str.as_ref()
-            }
-        };
-        let sb = stripped.as_bytes();
-        if sb.len() < 3 || !sb[0].is_ascii_alphabetic() || sb[1] != b':' || sb[2] != b'\\' {
-            return false;
-        }
-        if !drive_is_local(sb[0]) {
-            return false;
         }
     }
-    true
+    false
 }
 
 /// Resolve an executable in `%SystemRoot%\System32` (never relying on bare binary names in PATH/CWD).
@@ -230,4 +281,31 @@ pub fn wide(s: &str) -> Vec<u16> {
 pub fn from_wide(buf: &[u16]) -> String {
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end])
+}
+
+#[cfg(test)]
+mod path_safety_tests {
+    use super::is_safe_local_path;
+
+    #[test]
+    fn rejects_unc_device_and_allows_local_app_exec_aliases() {
+        assert!(!is_safe_local_path(r"\\server\share\app.exe"));
+        assert!(!is_safe_local_path(r"//server/share/app.exe"));
+        assert!(!is_safe_local_path(r"\\?\UNC\server\share\app.exe"));
+        assert!(!is_safe_local_path(r"\??\C:\Windows\System32\notepad.exe"));
+        assert!(is_safe_local_path(r"C:\Windows\System32\notepad.exe"));
+
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let dir = std::path::Path::new(&local).join("Microsoft").join("WindowsApps");
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                if let Some(first) = entries
+                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+                {
+                    let s = first.to_string_lossy().to_string();
+                    assert!(is_safe_local_path(&s), "WindowsApps alias must pass local safety: {s}");
+                }
+            }
+        }
+    }
 }

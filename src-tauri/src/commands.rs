@@ -26,8 +26,46 @@ use crate::win32::wallpaper::{self, WallpaperInfo};
 use crate::win32::window_manager::{self, DockLayout, HitRect};
 use crate::win32::{is_safe_local_path, window_anim};
 
-/// Program paths explicitly selected by the user via the native Windows FileOpenDialog (`pick_program`).
+/// Program paths explicitly selected by the user via the native Windows FileOpenDialog (`pick_program`),
+/// native OS drag-and-drop onto a dock window, or recently unpinned from the dock (bounded LRU-style cap).
 static USER_PICKED_PATHS: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+const MAX_USER_PICKED_PATHS: usize = 64;
+
+fn remember_user_path(raw: &str) {
+    let key = raw.to_ascii_lowercase();
+    let mut set = USER_PICKED_PATHS.lock();
+    if set.len() >= MAX_USER_PICKED_PATHS && !set.contains(&key) {
+        if let Some(evict) = set.iter().next().cloned() {
+            set.remove(&evict);
+        }
+    }
+    set.insert(key);
+}
+
+pub fn record_user_dropped_paths(paths: &[std::path::PathBuf]) {
+    for p in paths.iter().take(16) {
+        let Some(raw) = p.to_str() else { continue };
+        if !is_safe_local_path(raw) {
+            continue;
+        }
+        let lower = raw.to_ascii_lowercase();
+        if !(lower.ends_with(".exe") || lower.ends_with(".lnk")) || has_disallowed_ext(raw) || !p.is_file() {
+            continue;
+        }
+        if lower.ends_with(".lnk") {
+            match apps_enum::inspect_shortcut_target(raw) {
+                apps_enum::ShortcutCheck::LocalTarget(resolved) => {
+                    if !is_safe_local_path(&resolved) || has_disallowed_ext(&resolved) {
+                        continue;
+                    }
+                }
+                apps_enum::ShortcutCheck::PackagedOrAdvertised => {}
+                apps_enum::ShortcutCheck::Unsafe => continue,
+            }
+        }
+        remember_user_path(raw);
+    }
+}
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
@@ -311,22 +349,24 @@ fn is_pinned_or_picked(path: &str) -> bool {
     if pinned {
         return true;
     }
-    is_user_picked(path)
+    is_user_picked(path) || apps_enum::is_in_pinned_dir(path)
 }
 
 fn is_running_dock_app(path: &str) -> bool {
     apps_enum::list_apps().into_iter().any(|a| {
         a.launch_path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(path))
             || a.exe_path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(path))
+            || (path.starts_with(app_search::APPS_FOLDER_PREFIX) && a.icon_key.eq_ignore_ascii_case(path))
     })
 }
 
-fn check_target_inner(
+fn check_target_with_shortcut(
     path: &str,
     indexed: impl Fn(&str) -> bool,
     web_app: impl Fn(&str) -> bool,
     pinned_or_picked: impl Fn(&str) -> bool,
     running: impl Fn(&str) -> bool,
+    shortcut_check: impl Fn(&str) -> apps_enum::ShortcutCheck,
 ) -> Result<(), String> {
     if path.is_empty() || path.chars().count() > 520 || path.chars().any(|c| c.is_control()) {
         return Err("invalid application target".into());
@@ -354,15 +394,29 @@ fn check_target_inner(
         return Err("target program is not indexed, pinned, or user-picked".into());
     }
     if lower.ends_with(".lnk") {
-        if let Some(resolved) = apps_enum::resolve_shortcut_target(path) {
-            if !is_safe_local_path(&resolved) || has_disallowed_ext(&resolved) {
-                return Err("shortcut points to an unsafe or non-local target".into());
+        match shortcut_check(path) {
+            apps_enum::ShortcutCheck::LocalTarget(resolved) => {
+                if !is_safe_local_path(&resolved) || has_disallowed_ext(&resolved) {
+                    return Err("shortcut points to an unsafe or non-local target".into());
+                }
             }
-        } else {
-            return Err("shortcut target is invalid or points off-machine".into());
+            apps_enum::ShortcutCheck::PackagedOrAdvertised => {}
+            apps_enum::ShortcutCheck::Unsafe => {
+                return Err("shortcut target is invalid or points off-machine".into());
+            }
         }
     }
     Ok(())
+}
+
+fn check_target_inner(
+    path: &str,
+    indexed: impl Fn(&str) -> bool,
+    web_app: impl Fn(&str) -> bool,
+    pinned_or_picked: impl Fn(&str) -> bool,
+    running: impl Fn(&str) -> bool,
+) -> Result<(), String> {
+    check_target_with_shortcut(path, indexed, web_app, pinned_or_picked, running, apps_enum::inspect_shortcut_target)
 }
 
 fn check_target(path: &str) -> Result<(), String> {
@@ -406,16 +460,23 @@ pub async fn list_apps(app: AppHandle, window: WebviewWindow) -> Result<Vec<AppE
     .await
 }
 
-fn save_pins(state: &AppState, pins: Vec<apps_enum::Pin>) -> Result<(), String> {
+fn save_pins(app: &AppHandle, state: &AppState, pins: Vec<apps_enum::Pin>) -> Result<(), String> {
     let json = serde_json::to_string(&pins).map_err(|e| e.to_string())?;
     state.db.kv_set("pinned_apps", &json).map_err(|e| e.to_string())?;
     apps_enum::set_pins(pins);
+    let _ = window_manager::emit_to_docks(app, "pins:changed", ());
     Ok(())
+}
+
+fn is_valid_hwnd_icon_key(key: &str) -> bool {
+    key.strip_prefix("hwnd:")
+        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
 }
 
 #[tauri::command]
 pub async fn pin_app(
     window: WebviewWindow,
+    app: AppHandle,
     state: State<'_, AppState>,
     target: String,
     name: String,
@@ -427,6 +488,7 @@ pub async fn pin_app(
     }
     if !icon_key.is_empty()
         && !icon_key.starts_with(app_search::APPS_FOLDER_PREFIX)
+        && !is_valid_hwnd_icon_key(&icon_key)
         && !is_safe_local_path(&icon_key)
     {
         return Err("icon key must be a safe local path".into());
@@ -437,7 +499,7 @@ pub async fn pin_app(
             &verify_target,
             app_search::is_indexed,
             apps_enum::web_app_in_start,
-            is_user_picked,
+            |p| is_user_picked(p) || apps_enum::is_in_pinned_dir(p),
             is_running_dock_app,
         )
     })
@@ -460,11 +522,16 @@ pub async fn pin_app(
             exe,
         });
     }
-    save_pins(&state, pins)
+    save_pins(&app, &state, pins)
 }
 
 #[tauri::command]
-pub async fn pin_paths(window: WebviewWindow, state: State<'_, AppState>, paths: Vec<String>) -> Result<usize, String> {
+pub async fn pin_paths(
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<usize, String> {
     require_window(&window, INTERACTIVE_WINDOWS)?;
     let mut added = 0;
     for path in paths.into_iter().take(16) {
@@ -477,15 +544,18 @@ pub async fn pin_paths(window: WebviewWindow, state: State<'_, AppState>, paths:
             continue;
         }
         if ext == "lnk" {
-            let Some(resolved) = apps_enum::resolve_shortcut_target(&path) else {
-                continue;
-            };
-            if !is_safe_local_path(&resolved) || has_disallowed_ext(&resolved) {
-                continue;
+            match apps_enum::inspect_shortcut_target(&path) {
+                apps_enum::ShortcutCheck::LocalTarget(resolved) => {
+                    if !is_safe_local_path(&resolved) || has_disallowed_ext(&resolved) {
+                        continue;
+                    }
+                }
+                apps_enum::ShortcutCheck::PackagedOrAdvertised => {}
+                apps_enum::ShortcutCheck::Unsafe => continue,
             }
         }
         let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("App").to_string();
-        if pin_app(window.clone(), state.clone(), path.clone(), name, path).await.is_ok() {
+        if pin_app(window.clone(), app.clone(), state.clone(), path.clone(), name, path).await.is_ok() {
             added += 1;
         }
     }
@@ -504,17 +574,22 @@ pub async fn pick_program(window: WebviewWindow) -> Result<Option<String>, Strin
         if !is_safe_local_path(path) || has_disallowed_ext(path) {
             return Err("selected path is on a network share or is not allowed".into());
         }
-        USER_PICKED_PATHS.lock().insert(path.to_ascii_lowercase());
+        remember_user_path(path);
     }
     Ok(picked)
 }
 
 #[tauri::command]
-pub fn unpin_app(window: WebviewWindow, state: State<'_, AppState>, target: String) -> Result<(), String> {
+pub fn unpin_app(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>, target: String) -> Result<(), String> {
     require_window(&window, INTERACTIVE_WINDOWS)?;
     let mut pins = apps_enum::pins();
-    pins.retain(|p| p.target != target);
-    save_pins(&state, pins)
+    if pins.iter().any(|p| p.target.eq_ignore_ascii_case(&target)) {
+        if target.starts_with(app_search::APPS_FOLDER_PREFIX) || is_safe_local_path(&target) {
+            remember_user_path(&target);
+        }
+    }
+    pins.retain(|p| !p.target.eq_ignore_ascii_case(&target));
+    save_pins(&app, &state, pins)
 }
 
 #[tauri::command]
@@ -1373,6 +1448,53 @@ mod upgrade_tests {
         assert!(check_target_inner(r"C:\Temp\evil.bat", |_| true, |_| false, |_| true, |_| false).is_err());
         assert!(check_target_inner(r"C:\Temp\evil.py", |_| true, |_| false, |_| true, |_| false).is_err());
         assert!(check_target_inner(r"C:\Temp\site.url", |_| true, |_| false, |_| true, |_| false).is_err());
+    }
+
+    #[test]
+    fn check_target_handles_packaged_and_unsafe_shortcuts() {
+        let fake_lnk = std::env::temp_dir().join("glassdock-test-shortcut.lnk");
+        let _ = std::fs::write(&fake_lnk, b"");
+        let lnk_str = fake_lnk.to_string_lossy().to_string();
+
+        let advertised = check_target_with_shortcut(
+            &lnk_str,
+            |_| true,
+            |_| false,
+            |_| false,
+            |_| false,
+            |_| apps_enum::ShortcutCheck::PackagedOrAdvertised,
+        );
+        let unc_target = check_target_with_shortcut(
+            &lnk_str,
+            |_| true,
+            |_| false,
+            |_| false,
+            |_| false,
+            |_| apps_enum::ShortcutCheck::LocalTarget(r"\\attacker\share\evil.exe".into()),
+        );
+        let unsafe_lnk = check_target_with_shortcut(
+            &lnk_str,
+            |_| true,
+            |_| false,
+            |_| false,
+            |_| false,
+            |_| apps_enum::ShortcutCheck::Unsafe,
+        );
+        let _ = std::fs::remove_file(&fake_lnk);
+
+        assert!(advertised.is_ok(), "Packaged/MSI advertised .lnk must be launchable when verified");
+        assert!(unc_target.is_err(), "Shortcut resolving to UNC path must be blocked");
+        assert!(unsafe_lnk.is_err(), "Unsafe shortcut target must be blocked");
+    }
+
+    #[test]
+    fn unpin_remember_and_repin_roundtrip() {
+        let sample = r"C:\Windows\System32\notepad.exe";
+        remember_user_path(sample);
+        assert!(is_user_picked(sample));
+        assert!(is_user_picked(r"c:\windows\system32\NOTEPAD.EXE"));
+        assert!(is_valid_hwnd_icon_key("hwnd:123456"));
+        assert!(!is_valid_hwnd_icon_key("hwnd:abc"));
     }
 
     #[test]

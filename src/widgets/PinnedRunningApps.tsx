@@ -396,6 +396,10 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     return () => window.removeEventListener("blur", dismissPreview);
   }, [dismissPreview]);
   const [reloadKey, setReloadKey] = useState(0);
+  const reportError = useCallback((msg: string) => {
+    setError(msg);
+    void ipc.pushToast({ id: "apps-error", title: msg, kind: "system" });
+  }, []);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const hovered = hover ? apps.find((a) => a.id === hover.id && a.windows.length > 0) : undefined;
 
@@ -555,10 +559,12 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     load();
     const timer = window.setInterval(load, 1500);
     const off = subscribe("apps:foreground", () => window.setTimeout(load, 60));
+    const offPins = subscribe("pins:changed", load);
     return () => {
       alive = false;
       window.clearInterval(timer);
       off();
+      offPins();
     };
   }, [preview, reloadKey, slidAway]);
 
@@ -566,7 +572,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     <div className={`flex shrink-0 items-center ${vertical ? "w-full flex-col" : "h-full"}`} title={error ?? undefined}>
       <div ref={stripRef} data-mag-group="apps" className={`flex items-center gap-[2px] ${vertical ? "w-full flex-col" : "h-full"}`}>
         {shown.map((app, i) => (
-          <AppButton key={app.id} app={app} onError={setError} onHoverStart={hoverStart} onHoverEnd={scheduleClose} onDismissPreview={dismissPreview} onChanged={reload} dropTarget={dropId === app.id} dropCount={drops[app.id] ?? 0} drag={handlers} dragStyle={dragStyle(i, app.id)} />
+          <AppButton key={app.id} app={app} onError={reportError} onHoverStart={hoverStart} onHoverEnd={scheduleClose} onDismissPreview={dismissPreview} onChanged={reload} dropTarget={dropId === app.id} dropCount={drops[app.id] ?? 0} drag={handlers} dragStyle={dragStyle(i, app.id)} />
         ))}
         {apps.length === 0 && <div className="whitespace-nowrap px-2 lb-muted">{t("apps.none")}</div>}
       </div>
