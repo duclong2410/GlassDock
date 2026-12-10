@@ -1,45 +1,57 @@
-# HANDOFF.md — GlassDock v1.0.0 (Phase 2 Stabilization & Release Readiness)
+# HANDOFF.md — GlassDock v1.0.0 (Development Complete)
 
-- **Product**: GlassDock `v1.0.0` (*Your desktop. Your glass. Your privacy.*)
+- **Status**: **Development Complete (`v1.0.0` Portfolio Baseline)**
+- **Product**: GlassDock `v1.0.0` — *Your desktop. Your glass. Your privacy.*
 - **Platform**: Windows 11 x64 (`com.glassdock.app`, `%APPDATA%\glassdock\glassdock.db`)
 - **Upstream Baseline**: `Ayoub-Yone/Lucent` `v2.1.5` (`bdf9e913df1f36c84f0d464f64036f033c696cfd`, MIT License & `CREDITS.md` preserved)
+- **Verified Release Code Baseline**: `dabb314a15eea1023474da473cbc328ca5cf8193` (subsequent commits documentation-only)
 
 ---
 
-## 1. Completed Work Summary (Phase 1 + Phase 2 Stabilization)
+## 1. Completed Scope Summary
 
 1. **Security & Privacy Hardening (`3b99015`, `6a77562`, `83332b9`, `2aad0cf`, `862b50a`)**:
    - Deleted 19 telemetry/credential/capture/hook Rust modules and 15 external/tracker frontend modules (`screen_time`, `accounts`, `dpapi`, `secrets`, `api_poller`, `dxgi_capture`, `win_key`, `genie_funnel`, `updater`, `reqwest`, Weather/Social/AI/Clipboard/Recent/Shelf, etc.).
-   - Applied strict non-null CSP, split capabilities (`default.json`/`toast.json`), `require_window` authorization across `94` IPC commands, `Settings::sanitize()`, explicit `System32` paths, `Local\GlassDockSingleInstanceMutex`, and standalone `glassdock-guardian` sidecar.
-   - Patched dependencies (`cookie 0.18.2 -> 0.18.3` for `RUSTSEC-2026-0594`, `serde_json 1.0.157`, `url 2.5.9`).
-2. **Core App Launching, Pinning & Re-Pinning (`c3462ac`)**:
-   - Fixed App Execution Alias (`IO_REPARSE_TAG_APPEXECLINK = 0x8000001B`) and protected `WindowsApps` local-path handling while retaining strict UNC/device/symlink blocks.
-   - Handled packaged/advertised `.lnk` shortcuts (`GetIDList` validation), fixed Store/MSIX `shell:AppsFolder\<aumid>` `launch_path`, raised `LAUNCH_TIMEOUT` to `5s`, wired OS `DragDrop` path recording, and fixed case-insensitive unpin -> repin roundtrips + `"pins:changed"` sync.
-3. **240 Hz Animations & Liquid Glass (`4438bd1`)**:
-   - Adaptive DWM Genie strip budget (`16..=32` strips; `27` strips @ 240 Hz), `RESTORE_EASE`, `hold_and_fade(70ms, 80ms)` DWM opacity ramp (zero pixel capture), out-of-context minimize hook (`EVENT_SYSTEM_MINIMIZESTART..END`), Dock icon rect sync, animated `WindowPreviewCard`, and `LiquidGlassCanvas` 2D buffer cleanup.
-4. **Rebranding, Migration & Benchmarking (`c74eb11`, `b3f7573`, `24d4584`, `PERFORMANCE.md`)**:
-   - Full GlassDock v1.0.0 branding, copy-only `%APPDATA%\lucent-safe` -> `%APPDATA%\glassdock\glassdock.db` migration, modal-safe NSIS hooks, and reproducible `PERFORMANCE.md` benchmarks (`584.3 ms` warm startup avg, `0` app TCP sockets, `~171 MB` Frosted / `~201 MB` Liquid Glass Working Set, `0.132%` idle CPU, `0.019%` idle GPU, zero leak across 60s stability run).
-5. **Phase 2 Targeted Independent Review & Fixes (Current Release)**:
-   - **[BLOCKER-1 Fixed] `window_anim.rs::next_vblank_ticks`**: Guarded `freq <= 0 || period <= 0 || vblank <= 0` and replaced unbounded QPC loop with O(1) arithmetic to prevent animation freeze if DWM reports `qpcVBlank == 0`.
-   - **[BLOCKER-2 Fixed] `sentinel.rs` + `LiquidGlassCanvas.tsx`**: Added `WM_SYSCOLORCHANGE` (`0x0015`) and `WM_SETTINGCHANGE` (`Control Panel\Desktop`, `Control Panel\Colors`, `ImmersiveColorSet`) wallpaper change dispatch plus `350 ms` follow-up and `450 ms` retry-on-race (up to 2 attempts) so Solid Color / Style / Slideshow / Spotlight transitions refresh reliably.
-   - **[Polish Fixed]**: Live `visible_bounds` prioritized over cached bounds on non-iconic external minimize (`window_anim.rs`); per-destination `(dest, hwnd, thumb)` live thumbnail tracking for multi-monitor previews (`window_previews.rs`); `is_safe_pidl_parsing_name` rejecting `http(s)://` / `file://` / unsafe drive paths (`apps_enum.rs`); `launchPath` fallback on file-drop onto running MSIX apps (`PinnedRunningApps.tsx`); `glassTint: "clear"` included in Reset Defaults (`SettingsModal.tsx`); clarified Frosted WebGL2 memory savings in `PERFORMANCE.md`.
+   - Enforced non-null CSP, split capabilities (`default.json` vs `toast.json`), `require_window` authorization across `94` IPC commands, `Settings::sanitize()`, explicit `System32` paths, `Local\GlassDockSingleInstanceMutex`, and standalone `glassdock-guardian` sidecar.
+   - Patched dependencies (`cookie 0.18.3`, `serde_json 1.0.157`, `url 2.5.9`); `cargo audit` exits `0` (`0` vulnerabilities).
+2. **Core App Launching, Pinning & Unpinning (`c3462ac`)**:
+   - Fixed App Execution Alias (`IO_REPARSE_TAG_APPEXECLINK`) and protected `WindowsApps` local-path handling while retaining strict UNC/device/symlink blocks.
+   - Handled packaged/advertised `.lnk` targets (`GetIDList` UNC validation), Store/MSIX `shell:AppsFolder\<aumid>` `launch_path`, raised `LAUNCH_TIMEOUT` to `5s`, wired OS `DragDrop` path recording, and fixed case-insensitive pin/unpin/re-pin state + `"pins:changed"` events.
+3. **240 Hz Animations & Liquid Glass Hardening (`4438bd1`, `dabb314`)**:
+   - Added pure DWM compositor thumbnail animation engine (`win32/window_anim.rs`) with `16..=32` strip budget, O(1) `next_vblank_ticks` zero-guard, `RESTORE_EASE`, and `hold_and_fade`.
+   - Added static local wallpaper refraction (`win32/wallpaper.rs` + `LiquidGlassCanvas.tsx` WebGL2 shader with manual `Glass Tint` customization), `WM_SYSCOLORCHANGE`/`WM_SETTINGCHANGE` listeners, and Settings `glassTint: "clear"` reset.
+4. **Rebranding, Migration & Reproducible Benchmarks (`c74eb11`, `b3f7573`, `24d4584`, `PERFORMANCE.md`)**:
+   - Full GlassDock branding, copy-only `%APPDATA%\lucent-safe` -> `%APPDATA%\glassdock\glassdock.db` migration, modal-safe NSIS hooks, and `PERFORMANCE.md` benchmarks (`584.3 ms` warm startup avg, `0` app TCP sockets, `~171 MB` Frosted / `~201 MB` Liquid Glass Working Set, `0.132%` idle CPU, `0.019%` idle GPU, zero leak across 60s stability run).
 
 ---
 
-## 2. Verification Ledger (Post-Fix Build & Install)
+## 2. Final Acceptance & Verification Results
 
-### Verified PASS
-- **Explicit Self-Verification Scripts (`6/6`)**: `check-ambient.mjs`, `check-calc.mjs`, `check-dock-apps.mjs`, `check-glass.mjs`, `check-recipes.mjs`, `check-search.mjs` — all **PASS**.
-- **Frontend & Dependency Supply Chain**: `npm ci --ignore-scripts` (`52` packages, `0` vulnerabilities); `tsc --noEmit` & `vite build` (`2,150` modules in `1.70s` inside Tauri build).
-- **Rust Unit Tests (`cargo test --lib --locked`)**: **`151 passed; 0 failed; 8 ignored`** (`5.37s`), including 3 new regression tests (`next_vblank_ticks_guards_zero_and_computes_o1`, `wallpaper_setting_change_matches_desktop_and_colors`, `pidl_parsing_name_rejects_unc_urls_and_allows_shell_aumid`).
-- **Safe `#[ignore]` Hardware Subset (`4` run)**: `live_window_aumids` PASS, `nearby_scan_returns_in_time` PASS (`0` nearby / `6` paired; note 1 transient WinRT `CO_E_SERVER_STOPPING` occurred once during rapid back-to-back test process restarts), `live_keyboard_layouts` PASS, `live_pdh_sample` PASS.
-- **Clippy & Dependency Audit**: `cargo clippy --all-targets -- -W clippy::all` (`0` errors, non-fatal warnings only); `cargo audit` (`0` vulnerabilities in `src-tauri` & `guardian`; `10` allowed unmaintained/unsound/yanked warnings).
-- **Release Build, Installer, Diff & Windows Defender**: `glassdock.exe` (`11,229,184` B), `glassdock-guardian.exe` (`217,088` B), `GlassDock_1.0.0_x64-setup.exe` (`4,150,071` B); installed `glassdock.exe` differs from unbundled binary only by the standard 3-byte `__TAURI_BUNDLE_TYPE_VAR_NSS` marker; `MpCmdRun.exe -Scan -ScanType 3` found **0 threats** on all release and installed artifacts (`RT/BM/IOAV = True`, `VBSStatus = 2`).
-- **Install, Migration & Guardian Crash Recovery**: Silent per-user install (`%LOCALAPPDATA%\GlassDock`), `0` app TCP sockets, Guardian cleanly repaired and exited on parent `Stop-Process -Force` (`exit.log`), daily profile (`completely_hidden`, `launchAtLogin: true`, `liquid-glass`, `glassTint: "clear"`, `genie`, `ecoMode: true`, `windowOverlap: "reserve"`, `10` widgets, `12` pins) and `HKCU\...\Run\GlassDock` verified intact, `StuckRects3[8] = 0x02`, rollback backup preserved under `%APPDATA%\lucent-safe\`.
+### Verified Passed
+- **Physical Desktop Acceptance (Confirmed by User)**: Pinning and unpinning confirmed working correctly, alongside app launching, Liquid Glass with manual Glass Tint customization, Battery & local system widgets, settings migration, startup persistence, taskbar hiding (`completely_hidden`) + reserve work area, and Guardian crash recovery.
+- **Automated Checks at Code Baseline `dabb314`**:
+  - Explicit JS checks (`6/6`): `check-ambient.mjs`, `check-calc.mjs`, `check-dock-apps.mjs`, `check-glass.mjs`, `check-recipes.mjs`, `check-search.mjs` — **PASS**.
+  - Frontend & Supply Chain: `npm ci --ignore-scripts` (`52` pkgs, `0` vulns); `tsc --noEmit` & `vite build` (`2,150` modules).
+  - Rust Unit Tests (`cargo test --lib --locked`): **`151 passed; 0 failed; 8 ignored`** (`5.37s`).
+  - Safe `#[ignore]` Hardware Subset (`4` run explicitly): `live_window_aumids` PASS, `nearby_scan_returns_in_time` PASS (`0` nearby / `6` paired; note 1 transient WinRT `CO_E_SERVER_STOPPING` occurred once during <1s back-to-back restarts), `live_keyboard_layouts` PASS, `live_pdh_sample` PASS.
+  - Clippy & Audit: `cargo clippy --all-targets -- -W clippy::all` (`0` errors); `cargo audit` (`0` vulnerabilities in `src-tauri` & `guardian`).
+  - Release Installer, Diff & Windows Defender: `glassdock.exe` (`11,229,184` B), `glassdock-guardian.exe` (`217,088` B), `GlassDock_1.0.0_x64-setup.exe` (`4,150,071` B); installed binary differs from unbundled binary only at the 3-byte `__TAURI_BUNDLE_TYPE_VAR_NSS` marker; `MpCmdRun.exe -Scan -ScanType 3` found **0 threats** on all release and installed executables (`RT/BM/IOAV = True`, `VBSStatus = 2`).
+  - Installed Config & Recovery Smoke Test: `0` app TCP sockets on live process tree; Guardian repaired cleanly on simulated parent crash; `windowAnimationEnabled` set to `false` in installed `%APPDATA%\glassdock\glassdock.db`.
 
-### Untested / Environment-Limited Items
-1. **Physical Desktop Interactive Acceptance (`WinSta0\Default`)**: Visual appearance on physical `2560x1600 @ 240 Hz` monitor (Liquid Glass wallpaper/tint/refresh on OS wallpaper change, Genie smoothness & native `-` button animations, launching Store/classic pinned shortcuts & unpin/repin from live UI, battery widget live readouts, fullscreen hiding, `completely_hidden` taskbar behavior, tray menu, `Ctrl+Alt+Shift+R`) awaits manual user acceptance on `WinSta0\Default` (automated commands run inside `WinSta0\exebox`).
-2. **`live_packaged_aumid` (`#[ignore]`)**: Previously failed in `exebox` (`no packaged window open`); requires an open Store/MSIX app window on the interactive desktop.
-3. **3 Mutating `#[ignore]` Tests**: Intentionally skipped to protect live desktop icons / taskbar state (`the_desktop_layout_round_trips`, `live_desktop_icons_survive_an_auto_hide_flip`, `open_and_quit_act_on_the_app_never_on_the_shell`).
-4. **`scripts/verify-e2e.mjs` & Re-Benchmark**: `verify-e2e.mjs` was not executed; `PERFORMANCE.md` benchmarks from `24d4584` were validated against raw `benchmark_results.json` and not repeated (no architectural changes to polling/WebGL loops in Phase 2).
-5. **Post-Fix Review Scope**: Independent reviewer (`05d05fef`) audited `2aad0cf..04d9aaa`; the minimal Phase 2 blocker/polish diff itself was verified directly via new unit tests, explicit `check-*.mjs`, full `safe-build.ps1`, Defender scan, and Guardian smoke test.
+---
+
+## 3. Remaining Known Limitations & Deferred Features
+
+1. **Genie Window Animation (Disabled & Deferred)**: Window minimize/restore animations are disabled in the installed user configuration (`windowAnimationEnabled = false`) and removed from v1.0.0 release requirements (the least-privilege `capabilities/default.json` at `dabb314` omits `core:window:allow-inner-position` / `allow-inner-size` used by `PinnedRunningApps.tsx::screenOrigin()`).
+2. **Drag-to-Pin `.exe`/`.lnk` onto Dock (Deferred)**: Dragging Explorer shortcuts directly over Dock icons to pin is deferred; pinning/unpinning works reliably via Dock context menu, Search, and `Add application...`.
+3. **Automatic Wallpaper Color Adaptation (Deferred)**: Dynamic background-color adaptation is deferred as a non-requirement; manual **Glass Tint** customization works.
+4. **Test Environment & Coverage Notes**:
+   - `live_packaged_aumid` (`#[ignore]`) failed inside isolated `exebox` (`no packaged window open`) where no interactive Store/MSIX app window was open.
+   - `3` destructive/shell-mutating `#[ignore]` tests (`the_desktop_layout_round_trips`, `live_desktop_icons_survive_an_auto_hide_flip`, `open_and_quit_act_on_the_app_never_on_the_shell`) were skipped intentionally.
+   - `scripts/verify-e2e.mjs` was not executed; benchmarks were not repeated after `24d4584`.
+   - Independent reviews covered `2aad0cf` (`14a70255`) and `2aad0cf..04d9aaa` (`05d05fef`); `dabb314` remediations were verified via new unit tests, explicit `check-*.mjs`, `safe-build.ps1`, Defender scan, and Guardian smoke test.
+5. **Accepted Security Residual Risks**:
+   - `SEC-18`: Local `notes`, `todos`, and `local_events` stay plaintext in `%APPDATA%\glassdock\glassdock.db` under per-user Windows ACLs.
+   - `SEC-23`: Self-built personal binaries have no commercial Authenticode signature (verified via SHA-256 & Windows Defender).
+   - `SEC-30`: `chrono@0.4.45` (`RUSTSEC-2026-0543` unmaintained warning; `cargo audit` exits `0`).
+   - Liquid Glass WebView2 ANGLE D3D11 surfaces increase committed Virtual Private Memory (`~352–389 MB`) while Working Set remains `~201 MB` (`Frosted`: `~171 MB` WS / `~230 MB` PM).
