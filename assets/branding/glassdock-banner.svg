@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" fill="none">
+  <defs>
+    <linearGradient id="bn-bg" x1="0" y1="0" x2="1280" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090F24"/>
+      <stop offset="48%" stop-color="#15214A"/>
+      <stop offset="100%" stop-color="#3B1674"/>
+    </linearGradient>
+    <radialGradient id="bn-orb1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 60) rotate(25) scale(520 260)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#090F24" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bn-orb2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1060 280) rotate(195) scale(520 280)">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bn-frame" x1="0" y1="0" x2="1280" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#94A3B8" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="bn-title" x1="330" y1="92" x2="720" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#C4B5FD"/>
+    </linearGradient>
+    <linearGradient id="bn-icon-bg" x1="120" y1="86" x2="292" y2="274" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="55%" stop-color="#1E295E"/>
+      <stop offset="100%" stop-color="#5B21B6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Banner surface with crisp rounded glass edge for both light & dark GitHub backgrounds -->
+  <rect x="4" y="4" width="1272" height="352" rx="32" fill="url(#bn-bg)"/>
+  <rect x="4" y="4" width="1272" height="352" rx="32" fill="url(#bn-orb1)"/>
+  <rect x="4" y="4" width="1272" height="352" rx="32" fill="url(#bn-orb2)"/>
+  <rect x="4" y="4" width="1272" height="352" rx="32" stroke="url(#bn-frame)" stroke-width="2"/>
+
+  <!-- Subtle refractive prism lines on right -->
+  <path d="M900 4 L1120 356" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="64"/>
+  <path d="M1040 4 L1240 356" stroke="#C4B5FD" stroke-opacity="0.08" stroke-width="32"/>
+
+  <!-- GlassDock Emblem on left -->
+  <g transform="translate(88, 72)">
+    <rect x="0" y="0" width="216" height="216" rx="52" fill="url(#bn-icon-bg)" stroke="#E2E8F0" stroke-opacity="0.72" stroke-width="3.5"/>
+    <rect x="46" y="34" width="124" height="80" rx="22" fill="#FFFFFF" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="2.5"/>
+    <path d="M56 106 L124 38 H148 L80 106 Z" fill="#FFFFFF" fill-opacity="0.16"/>
+    <rect x="22" y="130" width="172" height="54" rx="27" fill="#F8FAFC" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="2.5"/>
+    <rect x="38" y="143" width="28" height="28" rx="8" fill="#60A5FA"/>
+    <rect x="74" y="143" width="28" height="28" rx="8" fill="#818CF8"/>
+    <rect x="110" y="143" width="28" height="28" rx="8" fill="#A78BFA"/>
+    <rect x="146" y="143" width="28" height="28" rx="8" fill="#E2E8F0"/>
+  </g>
+
+  <!-- Brand Typography -->
+  <text x="348" y="152" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="68" font-weight="700" letter-spacing="-1.5" fill="url(#bn-title)">GlassDock</text>
+  <text x="350" y="200" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="25" font-weight="500" fill="#CBD5E1">Your desktop. Your glass. Your privacy.</text>
+
+  <!-- Minimalist Glass Tags -->
+  <g transform="translate(350, 234)" font-family="'Segoe UI', 'Inter', system-ui, sans-serif" font-size="16" font-weight="600" fill="#E2E8F0">
+    <rect x="0" y="0" width="136" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.10" stroke="#E2E8F0" stroke-opacity="0.28"/>
+    <text x="68" y="23" text-anchor="middle">Windows 11</text>
+
+    <rect x="150" y="0" width="144" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.10" stroke="#E2E8F0" stroke-opacity="0.28"/>
+    <text x="222" y="23" text-anchor="middle">Tauri + Rust</text>
+
+    <rect x="308" y="0" width="134" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.10" stroke="#C4B5FD" stroke-opacity="0.35"/>
+    <text x="375" y="23" text-anchor="middle">Offline-First</text>
+
+    <rect x="456" y="0" width="96" height="36" rx="18" fill="#7C3AED" fill-opacity="0.34" stroke="#C4B5FD" stroke-opacity="0.45"/>
+    <text x="504" y="23" text-anchor="middle">v1.0.0</text>
+  </g>
+</svg>

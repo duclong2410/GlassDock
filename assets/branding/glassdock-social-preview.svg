@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" fill="none">
+  <defs>
+    <linearGradient id="sp-bg" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070B19"/>
+      <stop offset="45%" stop-color="#141F48"/>
+      <stop offset="100%" stop-color="#3B1674"/>
+    </linearGradient>
+    <radialGradient id="sp-orb1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(240 130) rotate(28) scale(620 420)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#070B19" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sp-orb2" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1060 520) rotate(200) scale(620 440)">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sp-title" x1="420" y1="160" x2="960" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#C4B5FD"/>
+    </linearGradient>
+    <linearGradient id="sp-icon-bg" x1="0" y1="0" x2="290" y2="290" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B132B"/>
+      <stop offset="52%" stop-color="#1E295E"/>
+      <stop offset="100%" stop-color="#5B21B6"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#sp-bg)"/>
+  <rect width="1280" height="640" fill="url(#sp-orb1)"/>
+  <rect width="1280" height="640" fill="url(#sp-orb2)"/>
+
+  <!-- Minimalist crystalline glass card frame -->
+  <rect x="44" y="44" width="1192" height="552" rx="40" fill="#FFFFFF" fill-opacity="0.03" stroke="#E2E8F0" stroke-opacity="0.22" stroke-width="2"/>
+
+  <!-- Emblem -->
+  <g transform="translate(116, 174)">
+    <rect x="0" y="0" width="292" height="292" rx="70" fill="url(#sp-icon-bg)" stroke="#F8FAFC" stroke-opacity="0.78" stroke-width="4.5"/>
+    <rect x="62" y="46" width="168" height="108" rx="30" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-opacity="0.68" stroke-width="3"/>
+    <path d="M76 144 L168 52 H202 L110 144 Z" fill="#FFFFFF" fill-opacity="0.16"/>
+    <rect x="30" y="176" width="232" height="74" rx="37" fill="#F8FAFC" fill-opacity="0.24" stroke="#FFFFFF" stroke-opacity="0.86" stroke-width="3.2"/>
+    <rect x="52" y="194" width="38" height="38" rx="11" fill="#60A5FA"/>
+    <rect x="100" y="194" width="38" height="38" rx="11" fill="#818CF8"/>
+    <rect x="148" y="194" width="38" height="38" rx="11" fill="#A78BFA"/>
+    <rect x="196" y="194" width="38" height="38" rx="11" fill="#E2E8F0"/>
+  </g>
+
+  <!-- Title & Copy -->
+  <text x="462" y="254" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="88" font-weight="700" letter-spacing="-2" fill="url(#sp-title)">GlassDock</text>
+  <text x="464" y="316" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="31" font-weight="600" fill="#E2E8F0">Your desktop. Your glass. Your privacy.</text>
+  <text x="464" y="368" font-family="'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif" font-size="22" font-weight="400" fill="#94A3B8">A privacy-focused, macOS-inspired floating dock for Windows 11.</text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(464, 412)" font-family="'Segoe UI', 'Inter', system-ui, sans-serif" font-size="19" font-weight="600" fill="#E2E8F0">
+    <rect x="0" y="0" width="154" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.10" stroke="#E2E8F0" stroke-opacity="0.30"/>
+    <text x="77" y="28" text-anchor="middle">Windows 11</text>
+
+    <rect x="172" y="0" width="160" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.10" stroke="#E2E8F0" stroke-opacity="0.30"/>
+    <text x="252" y="28" text-anchor="middle">Tauri + Rust</text>
+
+    <rect x="350" y="0" width="152" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.10" stroke="#C4B5FD" stroke-opacity="0.40"/>
+    <text x="426" y="28" text-anchor="middle">Offline-First</text>
+
+    <rect x="520" y="0" width="144" height="44" rx="22" fill="#7C3AED" fill-opacity="0.38" stroke="#C4B5FD" stroke-opacity="0.50"/>
+    <text x="592" y="28" text-anchor="middle">MIT · v1.0.0</text>
+  </g>
+</svg>

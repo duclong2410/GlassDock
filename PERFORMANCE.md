@@ -1,8 +1,8 @@
 # GlassDock v1.0.0 — Performance & Resource Benchmark Report
 
-Reproducible runtime benchmarks for **GlassDock v1.0.0** (branch `safe-edition`, built from commit `c74eb11e162cb90b7bde81defe60a4657a7808fd`) executed via [`scripts/benchmark-glassdock.ps1`](scripts/benchmark-glassdock.ps1).
+Reproducible runtime benchmarks for **GlassDock v1.0.0** collected on commit **`c74eb11e162cb90b7bde81defe60a4657a7808fd`** (prior to final documentation and branding asset updates; **benchmarks were not repeated on the final branding build**) executed via [`scripts/benchmark-glassdock.ps1`](scripts/benchmark-glassdock.ps1).
 
-> **Zero Fabrication Notice:** Every figure below comes directly from observed runs saved in `../audit/glassdock-v1/benchmarks/benchmark_results.json` and `benchmark_summary.csv` on this host, plus direct file size and static timing checks. Where `WinSta0\exebox` desktop isolation prevents physical-display compositing measurements (e.g., interactive Genie minimize visual frame pacing and live fullscreen/multi-monitor switching on `WinSta0\Default`), that limitation is stated explicitly. No unmeasured comparison claims against upstream Lucent v2.1.5 are fabricated.
+> **Zero Fabrication Notice:** Every figure below comes directly from observed runs saved in the local verification archive (`audit/glassdock-v1/benchmarks/benchmark_results.json` and `benchmark_summary.csv`, outside this Git repository) on this host, plus direct file size and static timing checks for build `c74eb11`. Where `WinSta0\exebox` desktop isolation prevents physical-display compositing measurements (e.g., interactive Genie minimize visual frame pacing and live fullscreen/multi-monitor switching on `WinSta0\Default`), that limitation is stated explicitly. No unmeasured comparison claims against upstream Lucent v2.1.5 are fabricated.
 
 ---
 
@@ -98,6 +98,4 @@ To re-run locally:
 powershell -ExecutionPolicy Bypass -File ".\scripts\benchmark-glassdock.ps1"
 ```
 
-Raw outputs:
-- `../audit/glassdock-v1/benchmarks/benchmark_results.json`
-- `../audit/glassdock-v1/benchmarks/benchmark_summary.csv`
+Raw verification outputs were stored in the external audit archive (`audit/glassdock-v1/benchmarks/benchmark_results.json` and `benchmark_summary.csv`).

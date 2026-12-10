@@ -4,7 +4,7 @@
 - **Product**: GlassDock `v1.0.0` — *Your desktop. Your glass. Your privacy.*
 - **Platform**: Windows 11 x64 (`com.glassdock.app`, `%APPDATA%\glassdock\glassdock.db`)
 - **Upstream Baseline**: `Ayoub-Yone/Lucent` `v2.1.5` (`bdf9e913df1f36c84f0d464f64036f033c696cfd`, MIT License & `CREDITS.md` preserved)
-- **Verified Release Code Baseline**: `dabb314a15eea1023474da473cbc328ca5cf8193` (subsequent commits documentation-only)
+- **Verified Code & Release Baseline**: Base hardening & logic frozen at `dabb314a15eea1023474da473cbc328ca5cf8193`; final `v1.0.0` release rebuilt only to embed original GlassDock branding icons into the application & NSIS installer (no runtime code changes after `dabb314`).
 
 ---
 
@@ -35,8 +35,8 @@
   - Rust Unit Tests (`cargo test --lib --locked`): **`151 passed; 0 failed; 8 ignored`** (`5.37s`).
   - Safe `#[ignore]` Hardware Subset (`4` run explicitly): `live_window_aumids` PASS, `nearby_scan_returns_in_time` PASS (`0` nearby / `6` paired; note 1 transient WinRT `CO_E_SERVER_STOPPING` occurred once during <1s back-to-back restarts), `live_keyboard_layouts` PASS, `live_pdh_sample` PASS.
   - Clippy & Audit: `cargo clippy --all-targets -- -W clippy::all` (`0` errors); `cargo audit` (`0` vulnerabilities in `src-tauri` & `guardian`).
-  - Release Installer, Diff & Windows Defender: `glassdock.exe` (`11,229,184` B), `glassdock-guardian.exe` (`217,088` B), `GlassDock_1.0.0_x64-setup.exe` (`4,150,071` B); installed binary differs from unbundled binary only at the 3-byte `__TAURI_BUNDLE_TYPE_VAR_NSS` marker; `MpCmdRun.exe -Scan -ScanType 3` found **0 threats** on all release and installed executables (`RT/BM/IOAV = True`, `VBSStatus = 2`).
-  - Installed Config & Recovery Smoke Test: `0` app TCP sockets on live process tree; Guardian repaired cleanly on simulated parent crash; `windowAnimationEnabled` set to `false` in installed `%APPDATA%\glassdock\glassdock.db`.
+  - Release Installer, Diff & Windows Defender: Final branding build produced `glassdock.exe` (`11,489,280` B, SHA-256 `BCF8C94361A3264E9E1B16D6CC8A81C6CBBC7F2325806970AB8C65C91124B9E6`), `glassdock-guardian.exe` (`217,088` B, SHA-256 `5930CC79521503911ED69B086B2842FA1916E8BE7CD404F60554F70F4425E3D8`), and `GlassDock_1.0.0_x64-setup.exe` (`4,346,974` B, SHA-256 `CBE55F133F23DFB83C931B857AA95E0120647E13287F4A1F72C4A11EE9D692D2`); `MpCmdRun.exe -Scan -ScanType 3` found **0 threats** on all final binaries (`RT/BM/IOAV = True`, `VBSStatus = 2`).
+  - Installed Config & Recovery Smoke Test (on `dabb314` build): `0` app TCP sockets on live process tree; Guardian repaired cleanly on simulated parent crash (installed binary differs from unbundled `dabb314` binary only at the 3-byte `__TAURI_BUNDLE_TYPE_VAR_NSS` marker); `windowAnimationEnabled` set to `false` in installed `%APPDATA%\glassdock\glassdock.db`.
 
 ---
 

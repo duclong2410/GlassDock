@@ -131,7 +131,8 @@ try {
   $Lines = foreach ($f in $Artifacts) {
     if (Test-Path -LiteralPath $f) {
       $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
-      "$h  $f"
+      $leaf = Split-Path -Leaf $f
+      "$h  $leaf"
     }
   }
   $Lines | Set-Content -Path $OutHashFile -Encoding UTF8
