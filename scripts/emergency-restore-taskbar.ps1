@@ -2,10 +2,10 @@
 .SYNOPSIS
   Independent Emergency Windows Taskbar Restore script (no Administrator privileges required).
 .DESCRIPTION
-  Stops Lucent Safe Edition processes gracefully (or forcefully with -ForceStop), resets the
+  Stops GlassDock (or Lucent Safe Edition) processes gracefully (or forcefully with -ForceStop), resets the
   Windows Taskbar AppBar state to ABS_ALWAYSONTOP (removes ABS_AUTOHIDE), reveals Shell_TrayWnd
-  and Shell_SecondaryTrayWnd, and cleans up Lucent Safe Edition crash state files under
-  %APPDATA%\lucent-safe. Optionally restarts explorer.exe if -RestartExplorer is passed.
+  and Shell_SecondaryTrayWnd, and cleans up GlassDock recovery state files under
+  %APPDATA%\glassdock (and %APPDATA%\lucent-safe). Optionally restarts explorer.exe if -RestartExplorer is passed.
 #>
 [CmdletBinding()]
 param(
@@ -16,8 +16,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Write-Host "[1/4] Stopping lucent-safe processes if running..."
-Get-Process -Name 'lucent-safe' -ErrorAction SilentlyContinue | ForEach-Object {
+Write-Host "[1/4] Stopping GlassDock / lucent-safe processes if running..."
+Get-Process -Name 'glassdock','lucent-safe' -ErrorAction SilentlyContinue | ForEach-Object {
   try {
     $null = $_.CloseMainWindow()
     Start-Sleep -Milliseconds 500
@@ -86,13 +86,15 @@ public static class SafeTaskbarRestore {
 
 [SafeTaskbarRestore]::Restore()
 
-Write-Host "[3/4] Cleaning Lucent Safe Edition taskbar recovery files..."
-$SafeDir = Join-Path $env:APPDATA 'lucent-safe'
-foreach ($f in @('taskbar_state.json', 'appbars.json')) {
-  $p = Join-Path $SafeDir $f
-  if (Test-Path -LiteralPath $p) {
-    Remove-Item -LiteralPath $p -Force
-    Write-Host "  Removed $p"
+Write-Host "[3/4] Cleaning GlassDock / Lucent Safe recovery state files..."
+foreach ($dirName in @('glassdock', 'lucent-safe')) {
+  $dir = Join-Path $env:APPDATA $dirName
+  foreach ($f in @('taskbar_state.json', 'appbars.json')) {
+    $p = Join-Path $dir $f
+    if (Test-Path -LiteralPath $p) {
+      Remove-Item -LiteralPath $p -Force
+      Write-Host "  Removed $p"
+    }
   }
 }
 

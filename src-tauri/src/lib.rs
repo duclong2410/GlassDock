@@ -19,7 +19,7 @@ use win32::sentinel::{self, SentinelEvent};
 use win32::taskbar;
 use win32::window_manager;
 
-const TRAY_ID: &str = "lucent-safe-tray";
+const TRAY_ID: &str = "glassdock-tray";
 
 pub struct AppState {
     pub db: Db,
@@ -74,7 +74,7 @@ fn tray_menu(app: &AppHandle, lang: Lang) -> tauri::Result<Menu<tauri::Wry>> {
 
 fn build_tray(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
     let menu = tray_menu(app, lang)?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID).tooltip("Lucent Safe Edition").menu(&menu);
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID).tooltip("GlassDock").menu(&menu);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -391,7 +391,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("build lucent safe edition");
+        .expect("build glassdock");
 
     app.run(|_app, event| {
         if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {

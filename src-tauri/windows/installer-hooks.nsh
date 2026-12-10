@@ -1,7 +1,7 @@
-; Lucent Safe Edition NSIS hooks (isolated from WinGlass / WinGloss / upstream Lucent).
-; Never uninstalls, migrates, or modifies data or registry keys belonging to other applications.
+; GlassDock NSIS hooks (isolated from WinGlass / WinGloss / upstream Lucent).
+; Never uninstalls, migrates, or modifies data or registry keys belonging to upstream applications.
 
-!macro WAIT_FOR_LUCENT_SAFE_EXIT
+!macro WAIT_FOR_GLASSDOCK_EXIT
   StrCpy $R7 0
   ${Do}
     nsExec::Exec 'cmd /c tasklist /FI "IMAGENAME eq ${MAINBINARYNAME}.exe" /NH | find /I "${MAINBINARYNAME}.exe"'
@@ -19,7 +19,7 @@
   ${LoopUntil} $R7 >= 20
   StrCpy $R7 0
   ${Do}
-    nsExec::Exec 'cmd /c tasklist /FI "IMAGENAME eq lucent-safe-guardian.exe" /NH | find /I "lucent-safe-guardian.exe"'
+    nsExec::Exec 'cmd /c tasklist /FI "IMAGENAME eq glassdock-guardian.exe" /NH | find /I "glassdock-guardian.exe"'
     Pop $R6
     ${If} $R6 != 0
       ${Break}
@@ -30,12 +30,12 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro WAIT_FOR_LUCENT_SAFE_EXIT
+  !insertmacro WAIT_FOR_GLASSDOCK_EXIT
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  ; Gracefully close Lucent Safe Edition first (and let Guardian restore taskbar if needed).
-  !insertmacro WAIT_FOR_LUCENT_SAFE_EXIT
-  ; Remove ONLY Lucent Safe Edition's own Run entry (never touches other apps).
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "LucentSafeEdition"
+  ; Gracefully close GlassDock first (and let Guardian restore taskbar if needed).
+  !insertmacro WAIT_FOR_GLASSDOCK_EXIT
+  ; Remove ONLY GlassDock's own Run entry (never touches other apps).
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "GlassDock"
 !macroend

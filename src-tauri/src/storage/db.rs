@@ -1,6 +1,6 @@
-//! Local-first SQLite store at `%APPDATA%\lucent-safe\lucent-safe.db`.
+//! Local-first SQLite store at `%APPDATA%\glassdock\glassdock.db`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -25,7 +25,27 @@ pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("lucent-safe")
+    base.join("glassdock")
+}
+
+/// One-time safe copy-only migration from a prior personal `lucent-safe` profile (`%APPDATA%\lucent-safe`).
+/// Never removes or modifies source files, and never reads upstream `lucent`, `WinGlass`, or `WinGloss` data.
+pub fn migrate_from_lucent_safe(src_dir: &Path, dst_dir: &Path) {
+    let dst_db = dst_dir.join("glassdock.db");
+    let src_db = src_dir.join("lucent-safe.db");
+    if dst_db.exists() || !src_db.is_file() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(dst_dir);
+    if std::fs::copy(&src_db, &dst_db).is_ok() {
+        for suffix in ["-wal", "-shm"] {
+            let src_extra = src_dir.join(format!("lucent-safe.db{suffix}"));
+            let dst_extra = dst_dir.join(format!("glassdock.db{suffix}"));
+            if src_extra.is_file() {
+                let _ = std::fs::copy(&src_extra, &dst_extra);
+            }
+        }
+    }
 }
 
 const SCHEMA: &str = r#"
@@ -98,8 +118,11 @@ fn now_ts() -> i64 {
 impl Db {
     pub fn open() -> rusqlite::Result<Db> {
         let dir = data_dir();
+        if let Some(base) = std::env::var_os("APPDATA") {
+            migrate_from_lucent_safe(&PathBuf::from(base).join("lucent-safe"), &dir);
+        }
         let _ = std::fs::create_dir_all(&dir);
-        Self::open_file(&dir.join("lucent-safe.db"))
+        Self::open_file(&dir.join("glassdock.db"))
     }
 
     /// Rebuilds a damaged SQLite file from every row a table scan can still read.
@@ -109,7 +132,7 @@ impl Db {
         if !healthy {
             drop(conn);
             if let Err(err) = rebuild(path) {
-                eprintln!("[lucent-safe] could not rebuild the damaged database: {err}");
+                eprintln!("[glassdock] could not rebuild the damaged database: {err}");
             }
             conn = Connection::open(path)?;
         }
@@ -214,14 +237,40 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
-    use super::Db;
+    use super::{Db, migrate_from_lucent_safe};
+
+    #[test]
+    fn copy_only_migration_preserves_lucent_safe_source_and_does_not_overwrite() {
+        let root = std::env::temp_dir().join(format!("glassdock-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("lucent-safe");
+        let dst = root.join("glassdock");
+        std::fs::create_dir_all(&src).unwrap();
+        {
+            let old = Db::open_file(&src.join("lucent-safe.db")).unwrap();
+            old.kv_set("settings", "{\"theme\":\"liquid-glass\"}").unwrap();
+            old.kv_set("pinned_apps", "[{\"name\":\"VSCode\"}]").unwrap();
+        }
+        migrate_from_lucent_safe(&src, &dst);
+        assert!(src.join("lucent-safe.db").is_file(), "rollback backup preserved");
+        let migrated = Db::open_file(&dst.join("glassdock.db")).unwrap();
+        assert_eq!(migrated.kv_get("settings").as_deref(), Some("{\"theme\":\"liquid-glass\"}"));
+        assert_eq!(migrated.kv_get("pinned_apps").as_deref(), Some("[{\"name\":\"VSCode\"}]"));
+        migrated.kv_set("settings", "{\"theme\":\"frosted\"}").unwrap();
+        drop(migrated);
+        migrate_from_lucent_safe(&src, &dst);
+        let after = Db::open_file(&dst.join("glassdock.db")).unwrap();
+        assert_eq!(after.kv_get("settings").as_deref(), Some("{\"theme\":\"frosted\"}"));
+        drop(after);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_damaged_db_is_rebuilt_and_keeps_its_readable_rows() {
-        let root = std::env::temp_dir().join(format!("lucent-safe-damaged-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("glassdock-damaged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let path = root.join("lucent-safe.db");
+        let path = root.join("glassdock.db");
         {
             let db = Db::open_file(&path).unwrap();
             db.kv_set("settings", "{\"theme\":\"black\"}").unwrap();
@@ -245,7 +294,7 @@ mod tests {
         assert_eq!(db.kv_get("layout").as_deref(), Some("[]"));
         assert!(std::fs::read_dir(&root)
             .unwrap()
-            .any(|e| e.unwrap().file_name().to_string_lossy().starts_with("lucent-safe.db.damaged-")));
+            .any(|e| e.unwrap().file_name().to_string_lossy().starts_with("glassdock.db.damaged-")));
         drop(db);
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -164,11 +164,11 @@ pub struct SingleInstanceGuard(#[allow(dead_code)] HANDLE);
 unsafe impl Send for SingleInstanceGuard {}
 unsafe impl Sync for SingleInstanceGuard {}
 
-/// Acquire session-local `Local\LucentSafeEditionSingleInstanceMutex` (SEC-26: avoids Global\ multi-user DoS
+/// Acquire session-local `Local\GlassDockSingleInstanceMutex` (SEC-26: avoids Global\ multi-user DoS
 /// and remains completely isolated from upstream Lucent / WinGlass / WinGloss).
 pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
     unsafe {
-        let handle = CreateMutexW(None, true, w!("Local\\LucentSafeEditionSingleInstanceMutex")).ok()?;
+        let handle = CreateMutexW(None, true, w!("Local\\GlassDockSingleInstanceMutex")).ok()?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = windows::Win32::Foundation::CloseHandle(handle);
             return None;
@@ -229,7 +229,7 @@ pub fn arm_exit_watchdog() {
     if EXIT_WATCHDOG.swap(true, Ordering::SeqCst) {
         return;
     }
-    let _ = std::thread::Builder::new().name("lucent-safe-exit-watchdog".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("glassdock-exit-watchdog".into()).spawn(|| {
         std::thread::sleep(EXIT_GRACE);
         taskbar::restore();
         unsafe {
@@ -238,11 +238,11 @@ pub fn arm_exit_watchdog() {
     });
 }
 
-/// Add/remove Lucent Safe Edition from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-/// Touches ONLY `LucentSafeEdition` (never removes or modifies any other app's Run entry).
+/// Add/remove GlassDock from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+/// Touches ONLY `GlassDock` (never removes or modifies any other app's Run entry).
 pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    let value_name = wide("LucentSafeEdition");
+    let value_name = wide("GlassDock");
     unsafe {
         if enabled {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;

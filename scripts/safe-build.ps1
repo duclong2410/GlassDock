@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Build and verify Lucent Safe Edition + standalone Guardian in an isolated Windows VM.
+  Build and verify GlassDock v1.0.0 + standalone Guardian on Windows.
 .DESCRIPTION
   Runs strictly locally using locked npm dependencies (--ignore-scripts) and official Rust/MSVC tools.
-  Produces SHA-256 checksums for lucent-safe.exe, lucent-safe-guardian.exe, and the NSIS installer.
+  Produces SHA-256 checksums for glassdock.exe, glassdock-guardian.exe, and the NSIS installer.
 #>
 [CmdletBinding()]
 param(
@@ -48,9 +48,9 @@ try {
   Push-Location $TauriDir
   try {
     if (-not $SkipLockUpdate) {
-      cargo update -p lucent
-      if ($LASTEXITCODE -ne 0) { throw "cargo update -p lucent failed ($LASTEXITCODE)" }
-      cargo update -p serde_json -p url
+      cargo update -p glassdock
+      if ($LASTEXITCODE -ne 0) { throw "cargo update -p glassdock failed ($LASTEXITCODE)" }
+      cargo update -p serde_json -p url -p cookie
       if ($LASTEXITCODE -ne 0) { throw "cargo update failed ($LASTEXITCODE)" }
     }
     $lock = Get-Content (Join-Path $TauriDir 'Cargo.lock') -Raw
@@ -74,6 +74,9 @@ try {
     if ($lock -match 'name = "url"\r?\nversion = "2\.5\.[0-8]"') {
       throw "Cargo.lock still resolves vulnerable url < 2.5.9"
     }
+    if ($lock -match 'name = "cookie"\r?\nversion = "0\.18\.[0-2]"') {
+      throw "Cargo.lock still resolves vulnerable cookie < 0.18.3"
+    }
     if (Get-Command 'cargo-audit' -ErrorAction SilentlyContinue) {
       cargo audit
       if ($LASTEXITCODE -ne 0) { throw "cargo audit reported vulnerabilities ($LASTEXITCODE)" }
@@ -84,7 +87,7 @@ try {
     Pop-Location
   }
 
-  Write-Host "[5/8] Building standalone guardian sidecar (lucent-safe-guardian.exe)..."
+  Write-Host "[5/8] Building standalone guardian sidecar (glassdock-guardian.exe)..."
   Push-Location $GuardianDir
   try {
     $GuardianTarget = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).target_directory
@@ -97,8 +100,8 @@ try {
     Pop-Location
   }
   New-Item -ItemType Directory -Force -Path $BinariesDir | Out-Null
-  $GuardianSrc = Join-Path $GuardianTarget 'release\lucent-safe-guardian.exe'
-  $GuardianDst = Join-Path $BinariesDir 'lucent-safe-guardian-x86_64-pc-windows-msvc.exe'
+  $GuardianSrc = Join-Path $GuardianTarget 'release\glassdock-guardian.exe'
+  $GuardianDst = Join-Path $BinariesDir 'glassdock-guardian-x86_64-pc-windows-msvc.exe'
   Copy-Item -LiteralPath $GuardianSrc -Destination $GuardianDst -Force
 
   Write-Host "[6/8] Running Rust unit tests and clippy..."
@@ -113,12 +116,12 @@ try {
     Pop-Location
   }
 
-  Write-Host "[7/8] Building Lucent Safe Edition release & per-user NSIS installer..."
+  Write-Host "[7/8] Building GlassDock release & per-user NSIS installer..."
   npx tauri build --bundles nsis
   if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
 
   Write-Host "[8/8] Writing SHA-256 verification manifest..."
-  $ReleaseExe = Join-Path $TauriTarget 'release\lucent-safe.exe'
+  $ReleaseExe = Join-Path $TauriTarget 'release\glassdock.exe'
   $NsisDir = Join-Path $TauriTarget 'release\bundle\nsis'
   $Installer = Get-ChildItem -Path $NsisDir -Filter '*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   $Artifacts = @($ReleaseExe, $GuardianDst)

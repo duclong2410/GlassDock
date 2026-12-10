@@ -249,7 +249,7 @@ pub fn start(callback: Callback) {
         .name("lucent-sentinel".into())
         .spawn(|| unsafe {
             let instance = GetModuleHandleW(None).unwrap_or_default();
-            let class_name = w!("LucentSentinelWindow");
+            let class_name = w!("GlassDockSentinelWindow");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(wnd_proc),
                 hInstance: instance.into(),
@@ -266,7 +266,7 @@ pub fn start(callback: Callback) {
             let hwnd = match CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                 class_name,
-                w!("lucent sentinel"),
+                w!("glassdock sentinel"),
                 WS_POPUP,
                 -32000,
                 -32000,
@@ -293,7 +293,7 @@ pub fn start(callback: Callback) {
                 MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                 u32::from(b'R'),
             ) {
-                eprintln!("[lucent-safe] could not register Ctrl+Alt+Shift+R: {err}");
+                eprintln!("[glassdock] could not register Ctrl+Alt+Shift+R: {err}");
             }
 
             // Out of context: Windows posts the event to this thread's queue, nothing is loaded

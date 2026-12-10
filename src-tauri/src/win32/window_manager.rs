@@ -262,7 +262,7 @@ fn sync_extra_docks(app: &AppHandle, settings: &crate::storage::settings::Settin
         let app = app.clone();
         std::thread::spawn(move || {
             let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?window=dock&extra=1".into()))
-                .title("Lucent")
+                .title("GlassDock")
                 .decorations(false)
                 .transparent(true)
                 .always_on_top(true)
@@ -359,9 +359,9 @@ pub fn modal_spec(label: &str, lang: Lang) -> Option<(f64, f64, &'static str)> {
         "picker" => Some((920.0, 640.0, tr(lang, Text::PickerTitle))),
         "settings" => Some((1000.0, 680.0, tr(lang, Text::SettingsTitle))),
         // The Setup Wizard's copy is English by design (it previews the language picked on slide 1).
-        "setup" => Some((760.0, 640.0, "Lucent Setup")),
+        "setup" => Some((760.0, 640.0, "GlassDock Setup")),
         // Music tile detached from the dock (« Détacher »): dragged anywhere, position kept by the page.
-        "mini-player" => Some((330.0, 60.0, "Lucent Music")),
+        "mini-player" => Some((330.0, 60.0, "GlassDock Music")),
         _ => None,
     }
 }
@@ -522,7 +522,7 @@ fn build_toast_window(app: &AppHandle) {
         return;
     }
     let mut builder = WebviewWindowBuilder::new(app, "toast", WebviewUrl::App("index.html?window=toast".into()))
-        .title("Lucent notifications")
+        .title("GlassDock notifications")
         .inner_size(440.0, 380.0)
         .decorations(false)
         .transparent(true)

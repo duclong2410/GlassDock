@@ -1,4 +1,4 @@
-//! Local-only diagnostic report (`Downloads\lucent-safe-bug-report-*.md`) with secret redaction.
+//! Local-only diagnostic report (`Downloads\glassdock-bug-report-*.md`) with secret redaction.
 //! Never connects to the network and never opens a browser.
 
 use std::collections::VecDeque;
@@ -308,7 +308,8 @@ pub fn capture(app: &AppHandle, trigger: &str) -> Value {
         "capturedAt": chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z").to_string(),
         "trigger": trigger,
         "lucent": {
-            "edition": "Lucent Safe Edition",
+            "edition": "GlassDock",
+            "derivativeOf": "Lucent v2.1.5 (MIT)",
             "version": app.package_info().version.to_string(),
             "build": if cfg!(debug_assertions) { "debug" } else { "release" },
             "arch": std::env::consts::ARCH,
@@ -356,7 +357,7 @@ pub fn snapshot_for_page(app: &AppHandle, trigger: &str) -> Value {
 pub fn save(report: &str) -> Result<String, String> {
     let dir = dirs_downloads().ok_or("no Downloads folder")?;
     let path = dir.join(format!(
-        "lucent-safe-bug-report-{}.md",
+        "glassdock-bug-report-{}.md",
         chrono::Local::now().format("%Y%m%d-%H%M%S")
     ));
     let profile = std::env::var("USERPROFILE").ok();

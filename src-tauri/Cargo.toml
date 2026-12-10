@@ -1,18 +1,18 @@
 [package]
-name = "lucent"
-version = "2.1.5"
-description = "Lucent Safe Edition — hardened personal fork of Lucent floating widget dock for Windows"
+name = "glassdock"
+version = "1.0.0"
+description = "GlassDock — Your desktop. Your glass. Your privacy. Hardened floating glass dock for Windows 11 (derivative of Lucent)."
 authors = ["Ayoub-Yone"]
 license = "MIT"
 repository = "https://github.com/Ayoub-Yone/Lucent"
 edition = "2024"
 
 [[bin]]
-name = "lucent-safe"
+name = "glassdock"
 path = "src/main.rs"
 
 [lib]
-name = "lucent_lib"
+name = "glassdock_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -106,5 +106,5 @@ strip = true
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
-[profile.dev.package.lucent]
+[profile.dev.package.glassdock]
 opt-level = 3

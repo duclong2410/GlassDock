@@ -1,6 +1,6 @@
-//! Standalone out-of-process taskbar & appbar recovery guardian for Lucent Safe Edition.
+//! Standalone out-of-process taskbar & appbar recovery guardian for GlassDock.
 //!
-//! Waits on the parent `lucent-safe.exe` process handle (verified by full image path to defeat
+//! Waits on the parent `glassdock.exe` process handle (verified by full image path to defeat
 //! Windows PID reuse). If the parent terminates abnormally or leaves `taskbar_state.json` behind,
 //! immediately removes persisted appbars (validating HWND class) and restores the native taskbar.
 
@@ -29,7 +29,7 @@ fn data_dir() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join("lucent-safe")
+        .join("glassdock")
 }
 
 fn from_wide(buf: &[u16]) -> String {
@@ -81,7 +81,7 @@ fn restore_appbars(dir: &PathBuf) {
                 continue;
             }
             let class_name = from_wide(&class_buf[..len as usize]);
-            if class_name == "LucentAppBarWindow" {
+            if class_name == "GlassDockAppBarWindow" {
                 let mut abd = APPBARDATA {
                     cbSize: std::mem::size_of::<APPBARDATA>() as u32,
                     hWnd: hwnd,
@@ -149,7 +149,7 @@ fn matches_parent_binary(handle: windows::Win32::Foundation::HANDLE) -> bool {
     let Some(guardian_dir) = guardian_exe.parent() else {
         return false;
     };
-    let expected = guardian_dir.join("lucent-safe.exe");
+    let expected = guardian_dir.join("glassdock.exe");
     let mut buf = vec![0u16; 1024];
     let mut len = buf.len() as u32;
     let ok = unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) };
@@ -161,11 +161,11 @@ fn matches_parent_binary(handle: windows::Win32::Foundation::HANDLE) -> bool {
     if expected.exists() {
         actual.eq_ignore_ascii_case(&expected_str)
     } else {
-        // Dev fallback: accept `lucent-safe.exe` or `lucent.exe` only when matching the target binary name.
+        // Dev fallback: accept `glassdock.exe` only when matching the target binary name.
         PathBuf::from(&actual)
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.eq_ignore_ascii_case("lucent-safe.exe"))
+            .is_some_and(|n| n.eq_ignore_ascii_case("glassdock.exe"))
     }
 }
 

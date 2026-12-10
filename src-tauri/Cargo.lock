@@ -1327,6 +1327,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "glassdock"
+version = "1.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "image",
+ "once_cell",
+ "parking_lot 0.13.0",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-notification",
+ "tokio",
+ "windows",
+ "windows-collections",
+ "windows-core",
+]
+
+[[package]]
 name = "glib"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2060,27 +2081,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "lucent"
-version = "2.1.5"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "image",
- "once_cell",
- "parking_lot 0.13.0",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-notification",
- "tokio",
- "windows",
- "windows-collections",
- "windows-core",
-]
 
 [[package]]
 name = "mac-notification-sys"

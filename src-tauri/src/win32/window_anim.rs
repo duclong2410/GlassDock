@@ -499,7 +499,7 @@ fn spawn(hwnd: HWND, job: impl FnOnce(HWND) + Send + 'static) {
         job(HWND(key as *mut core::ffi::c_void));
         BUSY.lock().remove(&key);
     };
-    if std::thread::Builder::new().name("lucent-safe-anim".into()).spawn(run).is_err() {
+    if std::thread::Builder::new().name("glassdock-anim".into()).spawn(run).is_err() {
         BUSY.lock().remove(&key);
     }
 }
@@ -574,7 +574,7 @@ fn register_class() -> bool {
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(overlay_proc),
             hInstance: instance.into(),
-            lpszClassName: w!("LucentSafeAnim"),
+            lpszClassName: w!("GlassDockAnim"),
             ..Default::default()
         }) != 0
     });
@@ -639,7 +639,7 @@ impl Overlay {
             let instance = GetModuleHandleW(None).ok()?;
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP,
-                w!("LucentSafeAnim"),
+                w!("GlassDockAnim"),
                 w!(""),
                 WS_POPUP,
                 l as i32,

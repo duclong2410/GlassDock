@@ -1018,7 +1018,7 @@ pub async fn add_local_event(
             "allDay": false,
             "location": null,
             "url": null,
-            "calendar": "Lucent Safe",
+            "calendar": "GlassDock",
             "local": true,
         }));
         let cutoff = chrono::Utc::now() - chrono::Duration::days(30);

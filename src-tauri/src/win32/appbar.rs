@@ -156,7 +156,7 @@ pub fn repair_from_persisted() {
         }
         let mut buf = [0u16; 128];
         let len = unsafe { GetClassNameW(hwnd, &mut buf) };
-        if len > 0 && super::from_wide(&buf[..len as usize]) == "LucentAppBarWindow" {
+        if len > 0 && super::from_wide(&buf[..len as usize]) == "GlassDockAppBarWindow" {
             remove(raw);
         }
     }
@@ -213,14 +213,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 fn create_window() -> Option<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None).ok()?;
-        let class = w!("LucentAppBarWindow");
+        let class = w!("GlassDockAppBarWindow");
         if !CLASS_READY.swap(true, Ordering::SeqCst) {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wnd_proc), hInstance: instance.into(), lpszClassName: class, ..Default::default() });
         }
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
             class,
-            w!("lucent appbar"),
+            w!("glassdock appbar"),
             WS_POPUP,
             -32000,
             -32000,

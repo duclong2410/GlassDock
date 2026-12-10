@@ -960,7 +960,7 @@ const ISSUE_BODY_MAX = 60_000;
 function reportMarkdown(what: string, steps: string, snapshot: Record<string, unknown>): string {
   const pretty = JSON.stringify(snapshot, null, 2);
   const head = ["### What happened", what.trim() || "_(not filled in)_", "", "### Steps to reproduce", steps.trim() || "_(not filled in)_", ""];
-  const tail = (json: string) => ["<details><summary>System & Lucent State Snapshot</summary>", "", "```json", json, "```", "", "</details>"];
+  const tail = (json: string) => ["<details><summary>System & GlassDock State Snapshot</summary>", "", "```json", json, "```", "", "</details>"];
   const full = [...head, ...tail(pretty)].join("\n");
   return full.length <= ISSUE_BODY_MAX ? full : [...head, ...tail(JSON.stringify(snapshot))].join("\n");
 }
@@ -1102,7 +1102,10 @@ function AdvancedTab({ s }: { s: Settings }) {
       </Section>
       <Section title={t("settings.data")}>
         <Row label={t("settings.storage")} hint={t("settings.storageHint")}>
-          <span className="text-[11.5px] lb-muted">%APPDATA%\lucent-safe\lucent-safe.db</span>
+          <span className="text-[11.5px] lb-muted">%APPDATA%\glassdock\glassdock.db</span>
+        </Row>
+        <Row label="GlassDock" hint="Your desktop. Your glass. Your privacy.">
+          <span className="text-[11.5px] lb-muted">Derivative of Lucent (MIT License, © Ayoub-Yone)</span>
         </Row>
       </Section>
       <Section title={t("settings.safety")}>
@@ -1248,7 +1251,7 @@ export function SettingsModal() {
         >
           <div data-tauri-drag-region className="flex items-center gap-2 px-1 pt-0.5">
             <img src={appIconUrl(settings?.theme)} alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
-            <span data-tauri-drag-region className="min-w-0 flex-1 truncate text-[14px] font-bold tracking-tight">Lucent Safe</span>
+            <span data-tauri-drag-region className="min-w-0 flex-1 truncate text-[14px] font-bold tracking-tight">GlassDock</span>
             {version && (
               <span
                 data-testid="version-badge"
