@@ -45,7 +45,11 @@ All upstream cloud pollers, credential readers, telemetry hooks, desktop pixel c
 
 ## Screenshots
 
-> Authentic physical-desktop screenshots (`docs/`) remain pending user capture from a live interactive Windows 11 desktop (`WinSta0\Default`), because automated verification tools run inside an isolated Windows execution desktop (`WinSta0\exebox`) that cannot capture live desktop windows. Upstream Lucent screenshots and fabricated UI mockups are intentionally omitted.
+<p align="center">
+  <img src="docs/screenshots/glassdock-desktop.png" alt="GlassDock floating Liquid Glass dock running on Windows 11 with pinned applications, Search, Media, CPU, Volume, Quick Toggles, Brightness, Battery, and Clock widgets" width="100%" />
+  <br />
+  <sub><em>GlassDock running on Windows 11 with the Liquid Glass dock, native taskbar hidden, application launcher, Search, Media, system telemetry, Quick Toggles, Brightness, Battery, and Clock widgets.</em></sub>
+</p>
 
 ---
 
