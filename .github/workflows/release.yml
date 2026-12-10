@@ -45,8 +45,13 @@ jobs:
       - name: Install frontend dependencies (lifecycle scripts disabled)
         run: npm ci --ignore-scripts
 
-      - name: TypeScript type check
-        run: npx tsc --noEmit
+      - name: TypeScript type check & Vite production build
+        shell: pwsh
+        run: |
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run explicit frontend self-verification scripts
         shell: pwsh
