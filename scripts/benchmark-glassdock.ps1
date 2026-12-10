@@ -6,11 +6,14 @@
   copy so live Windows taskbar state and HKCU Run entries are never modified.
   Outputs raw JSON/CSV samples to the specified -OutDir.
 #>
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$defaultTargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
+
 [CmdletBinding()]
 param(
-  [string]$ExePath = 'D:\DevTools\target-lucent\release\glassdock.exe',
+  [string]$ExePath = (Join-Path $defaultTargetDir 'release\glassdock.exe'),
   [string]$SeedDbPath = (Join-Path $env:APPDATA 'lucent-safe\lucent-safe.db'),
-  [string]$OutDir = 'C:\Users\PC\.gemini\antigravity\scratch\lucent-audit\audit\glassdock-v1\benchmarks'
+  [string]$OutDir = (Join-Path $repoRoot 'benchmarks-out')
 )
 
 Set-StrictMode -Version Latest
@@ -23,7 +26,7 @@ $dbPath = Join-Path $dataDir 'glassdock.db'
 # Ensure guardian sibling exists when benchmarking directly from target/release
 $exeDir = Split-Path -Parent $ExePath
 $guardSibling = Join-Path $exeDir 'glassdock-guardian.exe'
-$guardRepoBin = 'C:\Users\PC\.gemini\antigravity\scratch\lucent-audit\safe-edition\src-tauri\binaries\glassdock-guardian-x86_64-pc-windows-msvc.exe'
+$guardRepoBin = Join-Path $repoRoot 'src-tauri\binaries\glassdock-guardian-x86_64-pc-windows-msvc.exe'
 if (-not (Test-Path -LiteralPath $guardSibling) -and (Test-Path -LiteralPath $guardRepoBin)) {
   Copy-Item -LiteralPath $guardRepoBin -Destination $guardSibling -Force
 }
