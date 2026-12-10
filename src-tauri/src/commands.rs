@@ -95,14 +95,17 @@ const INTERACTIVE_WINDOWS: &[&str] = &["dock", "dock-*", "picker", "settings", "
 const DOCK_OR_SETTINGS: &[&str] = &["dock", "dock-*", "settings"];
 const DOCK_ONLY: &[&str] = &["dock", "dock-*"];
 const DOCK_SETTINGS_SETUP: &[&str] = &["dock", "dock-*", "settings", "setup"];
+const OVERLAY_WINDOWS: &[&str] = &["dock", "dock-*", "toast"];
+const ALL_WINDOWS: &[&str] = &["dock", "dock-*", "picker", "settings", "setup", "mini-player", "toast"];
 
 // ---------------------------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn get_settings(state: State<'_, AppState>) -> Settings {
-    state.settings.read().clone()
+pub fn get_settings(window: WebviewWindow, state: State<'_, AppState>) -> Result<Settings, String> {
+    require_window(&window, ALL_WINDOWS)?;
+    Ok(state.settings.read().clone())
 }
 
 #[tauri::command]
@@ -167,23 +170,28 @@ pub fn update_settings(
 // ---------------------------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn get_dock_layout(app: AppHandle) -> Result<DockLayout, String> {
+pub fn get_dock_layout(window: WebviewWindow, app: AppHandle) -> Result<DockLayout, String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
     window_manager::layout_windows(&app).ok_or_else(|| "no monitor available".to_string())
 }
 
 #[tauri::command]
-pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool, css_width: f64) {
+pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool, css_width: f64) -> Result<(), String> {
+    require_window(&window, ALL_WINDOWS)?;
     let bounded = rects.into_iter().take(256).collect();
     window_manager::set_hit_regions(window, bounded, capture_all, hold, css_width);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn search_hotkey_status() -> &'static str {
-    crate::win32::sentinel::search_hotkey_status()
+pub fn search_hotkey_status(window: WebviewWindow) -> Result<&'static str, String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
+    Ok(crate::win32::sentinel::search_hotkey_status())
 }
 
 #[tauri::command]
-pub fn overlay_ready(app: AppHandle, window: WebviewWindow) {
+pub fn overlay_ready(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    require_window(&window, OVERLAY_WINDOWS)?;
     let label = window.label().to_string();
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -194,6 +202,7 @@ pub fn overlay_ready(app: AppHandle, window: WebviewWindow) {
             taskbar::apply(TaskbarMode::parse(&mode));
         }
     });
+    Ok(())
 }
 
 #[tauri::command]
@@ -252,7 +261,7 @@ pub fn restore_taskbar_and_quit(window: WebviewWindow, app: AppHandle) -> Result
 
 #[tauri::command]
 pub async fn open_window(window: WebviewWindow, app: AppHandle, label: String, tab: Option<String>) -> Result<(), String> {
-    require_window(&window, &["dock", "dock-*", "picker", "settings", "setup", "mini-player", "toast"])?;
+    require_window(&window, ALL_WINDOWS)?;
     window_manager::open_modal(&app, &label, tab.as_deref())
 }
 
@@ -276,8 +285,10 @@ pub fn toast_take_pending(window: WebviewWindow) -> Result<Vec<serde_json::Value
 }
 
 #[tauri::command]
-pub fn set_telemetry_demand(window: WebviewWindow, wanted: bool) {
+pub fn set_telemetry_demand(window: WebviewWindow, wanted: bool) -> Result<(), String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
     telemetry::set_demand(window.label(), wanted);
+    Ok(())
 }
 
 #[tauri::command]
@@ -593,7 +604,8 @@ pub fn unpin_app(window: WebviewWindow, app: AppHandle, state: State<'_, AppStat
 }
 
 #[tauri::command]
-pub async fn get_app_icon(key: String) -> Result<Option<String>, String> {
+pub async fn get_app_icon(window: WebviewWindow, key: String) -> Result<Option<String>, String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
     blocking(move || Ok(apps_enum::icon_data_url(&key))).await
 }
 
@@ -747,8 +759,9 @@ pub async fn set_brightness(window: WebviewWindow, id: String, percent: u32) -> 
 }
 
 #[tauri::command]
-pub fn audio_state() -> AudioState {
-    audio::latest()
+pub fn audio_state(window: WebviewWindow) -> Result<AudioState, String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
+    Ok(audio::latest())
 }
 
 #[tauri::command]
@@ -811,8 +824,9 @@ pub async fn tray_icon_action(window: WebviewWindow, id: String, action: String)
 }
 
 #[tauri::command]
-pub fn media_state() -> MediaState {
-    media_smtc::latest()
+pub fn media_state(window: WebviewWindow) -> Result<MediaState, String> {
+    require_window(&window, ALL_WINDOWS)?;
+    Ok(media_smtc::latest())
 }
 
 #[tauri::command]
@@ -1148,8 +1162,11 @@ pub fn add_widget_once(layout: &mut Vec<Value>, widget_id: &str, span: &str, anc
 }
 
 #[tauri::command]
-pub fn get_layout(state: State<'_, AppState>) -> Option<Value> {
-    let mut layout: Value = state.db.kv_get("layout").and_then(|json| serde_json::from_str(&json).ok())?;
+pub fn get_layout(window: WebviewWindow, state: State<'_, AppState>) -> Result<Option<Value>, String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
+    let Some(mut layout): Option<Value> = state.db.kv_get("layout").and_then(|json| serde_json::from_str(&json).ok()) else {
+        return Ok(None);
+    };
     if let Some(items) = layout.as_array_mut() {
         let mut changed = drop_retired(items);
         for (flag, widget) in LAYOUT_REMOVALS {
@@ -1176,7 +1193,7 @@ pub fn get_layout(state: State<'_, AppState>) -> Option<Value> {
             }
         }
     }
-    Some(layout)
+    Ok(Some(layout))
 }
 
 #[tauri::command]
@@ -1282,12 +1299,13 @@ pub async fn top_processes(window: WebviewWindow) -> Result<telemetry::TopProces
 }
 
 #[tauri::command]
-pub fn sun_times(state: State<'_, AppState>) -> crate::providers::sun::SunTimes {
+pub fn sun_times(window: WebviewWindow, state: State<'_, AppState>) -> Result<crate::providers::sun::SunTimes, String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
     let (lat, lon) = {
         let s = state.settings.read();
         (s.sun_latitude, s.sun_longitude)
     };
-    crate::providers::sun::sun_times(lat, lon, chrono::Local::now().date_naive())
+    Ok(crate::providers::sun::sun_times(lat, lon, chrono::Local::now().date_naive()))
 }
 
 #[tauri::command]
@@ -1388,14 +1406,18 @@ pub async fn save_bug_report(window: WebviewWindow, report: String) -> Result<St
 }
 
 #[tauri::command]
-pub fn report_client_error(window: WebviewWindow, level: String, message: String) {
+pub fn report_client_error(window: WebviewWindow, level: String, message: String) -> Result<(), String> {
+    require_window(&window, ALL_WINDOWS)?;
     let level = if level == "warn" { "warn" } else { "error" };
     crate::diagnostics::note(window.label(), level, &message);
+    Ok(())
 }
 
 #[tauri::command]
-pub fn report_action(window: WebviewWindow, what: String) {
+pub fn report_action(window: WebviewWindow, what: String) -> Result<(), String> {
+    require_window(&window, INTERACTIVE_WINDOWS)?;
     crate::diagnostics::action(window.label(), &what);
+    Ok(())
 }
 
 pub fn recipe_file_name(name: &str) -> String {
@@ -1455,6 +1477,31 @@ mod upgrade_tests {
         assert!(!is_window_allowed("toast", DOCK_ONLY));
         assert!(!is_window_allowed("toast", INTERACTIVE_WINDOWS));
         assert!(!is_window_allowed("toast", DOCK_OR_SETTINGS));
+
+        assert!(is_window_allowed("dock", OVERLAY_WINDOWS));
+        assert!(is_window_allowed("dock-1", OVERLAY_WINDOWS));
+        assert!(is_window_allowed("toast", OVERLAY_WINDOWS));
+        assert!(!is_window_allowed("settings", OVERLAY_WINDOWS));
+
+        assert!(is_window_allowed("toast", ALL_WINDOWS));
+        assert!(!is_window_allowed("", ALL_WINDOWS));
+        assert!(!is_window_allowed("unknown", ALL_WINDOWS));
+        assert!(!is_window_allowed("dock2", ALL_WINDOWS));
+    }
+
+    #[test]
+    fn every_tauri_command_enforces_require_window() {
+        let src = include_str!("commands.rs").replace("\r\n", "\n");
+        let prod = src.split("#[cfg(test)]").next().expect("test module marker");
+        let blocks: Vec<&str> = prod.split("#[tauri::command]").skip(1).collect();
+        assert_eq!(blocks.len(), 94, "expected 94 #[tauri::command] handlers");
+        for (idx, block) in blocks.iter().enumerate() {
+            assert!(
+                block.contains("require_window("),
+                "command #{idx} missing require_window(): {}",
+                block.lines().take(6).collect::<Vec<_>>().join(" ")
+            );
+        }
     }
 
     #[test]

@@ -1,10 +1,10 @@
-# HANDOFF.md — GlassDock v1.0.0 (Development Complete)
+# HANDOFF.md — GlassDock v1.0.1 (Development Complete)
 
-- **Status**: **Development Complete (`v1.0.0` Portfolio Baseline)**
-- **Product**: GlassDock `v1.0.0` — *Your desktop. Your glass. Your privacy.*
+- **Status**: **Development Complete (`v1.0.1` Portfolio Baseline)**
+- **Product**: GlassDock `v1.0.1` — *Your desktop. Your glass. Your privacy.*
 - **Platform**: Windows 11 x64 (`com.glassdock.app`, `%APPDATA%\glassdock\glassdock.db`)
 - **Upstream Baseline**: `Ayoub-Yone/Lucent` `v2.1.5` (`bdf9e913df1f36c84f0d464f64036f033c696cfd`, MIT License & `CREDITS.md` preserved)
-- **Verified Code & Release Baseline**: Base hardening & logic frozen at `dabb314a15eea1023474da473cbc328ca5cf8193`; final `v1.0.0` release rebuilt only to embed original GlassDock branding icons into the application & NSIS installer (no runtime code changes after `dabb314`).
+- **Verified Code & Release Baseline**: Base hardening & logic verified at `dabb314`, branding/CI published in `v1.0.0` (`5b844525` / CI fix `1676b12f`), and IPC authorization completed to `94/94` commands in `v1.0.1` (`toast` blocked from 8 non-overlay handlers).
 
 ---
 
@@ -12,7 +12,7 @@
 
 1. **Security & Privacy Hardening (`3b99015`, `6a77562`, `83332b9`, `2aad0cf`, `862b50a`)**:
    - Deleted 19 telemetry/credential/capture/hook Rust modules and 15 external/tracker frontend modules (`screen_time`, `accounts`, `dpapi`, `secrets`, `api_poller`, `dxgi_capture`, `win_key`, `genie_funnel`, `updater`, `reqwest`, Weather/Social/AI/Clipboard/Recent/Shelf, etc.).
-   - Enforced non-null CSP, split capabilities (`default.json` vs `toast.json`), `require_window` authorization across `94` IPC commands, `Settings::sanitize()`, explicit `System32` paths, `Local\GlassDockSingleInstanceMutex`, and standalone `glassdock-guardian` sidecar.
+   - Enforced non-null CSP, split capabilities (`default.json` vs `toast.json`), `require_window` authorization across `94/94` IPC commands (upgraded from `81/94` in `v1.0.0` to `94/94` in `v1.0.1`), `Settings::sanitize()`, explicit `System32` paths, `Local\GlassDockSingleInstanceMutex`, and standalone `glassdock-guardian` sidecar.
    - Patched dependencies (`cookie 0.18.3`, `serde_json 1.0.157`, `url 2.5.9`); `cargo audit` exits `0` (`0` vulnerabilities).
 2. **Core App Launching, Pinning & Unpinning (`c3462ac`)**:
    - Fixed App Execution Alias (`IO_REPARSE_TAG_APPEXECLINK`) and protected `WindowsApps` local-path handling while retaining strict UNC/device/symlink blocks.
@@ -35,8 +35,8 @@
   - Rust Unit Tests (`cargo test --lib --locked`): **`151 passed; 0 failed; 8 ignored`** (`5.37s`).
   - Safe `#[ignore]` Hardware Subset (`4` run explicitly): `live_window_aumids` PASS, `nearby_scan_returns_in_time` PASS (`0` nearby / `6` paired; note 1 transient WinRT `CO_E_SERVER_STOPPING` occurred once during <1s back-to-back restarts), `live_keyboard_layouts` PASS, `live_pdh_sample` PASS.
   - Clippy & Audit: `cargo clippy --all-targets -- -W clippy::all` (`0` errors); `cargo audit` (`0` vulnerabilities in `src-tauri` & `guardian`).
-  - Release Installer, Diff & Windows Defender: Final branding build produced `glassdock.exe` (`11,489,280` B, SHA-256 `BCF8C94361A3264E9E1B16D6CC8A81C6CBBC7F2325806970AB8C65C91124B9E6`), `glassdock-guardian.exe` (`217,088` B, SHA-256 `5930CC79521503911ED69B086B2842FA1916E8BE7CD404F60554F70F4425E3D8`), and `GlassDock_1.0.0_x64-setup.exe` (`4,346,974` B, SHA-256 `CBE55F133F23DFB83C931B857AA95E0120647E13287F4A1F72C4A11EE9D692D2`); `MpCmdRun.exe -Scan -ScanType 3` found **0 threats** on all final binaries (`RT/BM/IOAV = True`, `VBSStatus = 2`).
-  - Installed Config & Recovery Smoke Test (on `dabb314` build): `0` app TCP sockets on live process tree; Guardian repaired cleanly on simulated parent crash (installed binary differs from unbundled `dabb314` binary only at the 3-byte `__TAURI_BUNDLE_TYPE_VAR_NSS` marker); `windowAnimationEnabled` set to `false` in installed `%APPDATA%\glassdock\glassdock.db`.
+  - Release Provenance & Installer: Each GitHub Release publishes the locally built & Windows Defender-scanned NSIS installer alongside `SHA256SUMS.txt` (`v1.0.0` preserved intact; `v1.0.1` rebuilt with hardened `commands.rs`). GitHub Actions `release.yml` independently generates separate `glassdock-windows-x64` CI workflow artifacts.
+  - Installed Config & Recovery Smoke Test (verified on `dabb314` daily-use build; left undisturbed on user's desktop): `0` app TCP sockets on live process tree; Guardian repaired cleanly on simulated parent crash; `windowAnimationEnabled` set to `false` in installed `%APPDATA%\glassdock\glassdock.db`.
 
 ---
 

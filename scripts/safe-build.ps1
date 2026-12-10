@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build and verify GlassDock v1.0.0 + standalone Guardian on Windows.
+  Build and verify GlassDock v1.0.1 + standalone Guardian on Windows.
 .DESCRIPTION
   Runs strictly locally using locked npm dependencies (--ignore-scripts) and official Rust/MSVC tools.
   Produces SHA-256 checksums for glassdock.exe, glassdock-guardian.exe, and the NSIS installer.

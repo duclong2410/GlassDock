@@ -15,7 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7C3AED.svg?style=flat-square" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%2011%20x64-1D4ED8.svg?style=flat-square" alt="Platform: Windows 11 x64" />
   <a href="https://github.com/duclong2410/GlassDock/actions/workflows/ci.yml"><img src="https://github.com/duclong2410/GlassDock/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status" /></a>
-  <a href="https://github.com/duclong2410/GlassDock/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-4F46E5.svg?style=flat-square" alt="Release: v1.0.0" /></a>
+  <a href="https://github.com/duclong2410/GlassDock/releases/tag/v1.0.1"><img src="https://img.shields.io/badge/Release-v1.0.1-4F46E5.svg?style=flat-square" alt="Release: v1.0.1" /></a>
 </p>
 
 ---
@@ -24,7 +24,7 @@
 
 All upstream cloud pollers, credential readers, telemetry hooks, desktop pixel capture, global low-level input hooks, and auto-updaters were removed at the source and dependency levels. What remains is a crisp, customizable glass dock focused on local desktop productivity and Windows taskbar safety.
 
-> **Project Status:** GlassDock `v1.0.0` is published as a completed personal portfolio project rather than an actively maintained long-term product.
+> **Project Status:** GlassDock (`v1.0.1`, following the initial `v1.0.0` release) is published as a completed personal portfolio project rather than an actively maintained long-term product.
 
 ---
 
@@ -45,22 +45,22 @@ All upstream cloud pollers, credential readers, telemetry hooks, desktop pixel c
 
 ## Screenshots
 
-> Authentic physical-desktop screenshots (`docs/`) will be added once captured directly on a live Windows 11 session. Upstream Lucent screenshots were intentionally removed to avoid presenting another project's visuals or UI mockups as GlassDock.
+> Authentic physical-desktop screenshots (`docs/`) remain pending user capture from a live interactive Windows 11 desktop (`WinSta0\Default`), because automated verification tools run inside an isolated Windows execution desktop (`WinSta0\exebox`) that cannot capture live desktop windows. Upstream Lucent screenshots and fabricated UI mockups are intentionally omitted.
 
 ---
 
 ## Download & Installation
 
-1. Open the [**GlassDock v1.0.0 Release**](https://github.com/duclong2410/GlassDock/releases/tag/v1.0.0) page.
-2. Download `GlassDock_1.0.0_x64-setup.exe` and `SHA256SUMS.txt`.
+1. Open the [**GlassDock v1.0.1 Release**](https://github.com/duclong2410/GlassDock/releases/tag/v1.0.1) page.
+2. Download `GlassDock_1.0.1_x64-setup.exe` and `SHA256SUMS.txt`.
 3. Verify the installer SHA-256 checksum in PowerShell before running:
    ```powershell
-   Get-FileHash .\GlassDock_1.0.0_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\GlassDock_1.0.1_x64-setup.exe -Algorithm SHA256
    ```
    Confirm the output hash matches the entry in `SHA256SUMS.txt`.
-4. Run `GlassDock_1.0.0_x64-setup.exe` as your **standard Windows user** (per-user install into `%LOCALAPPDATA%\GlassDock`; Administrator privileges are not required).
+4. Run `GlassDock_1.0.1_x64-setup.exe` as your **standard Windows user** (per-user install into `%LOCALAPPDATA%\GlassDock`; Administrator privileges are not required).
 
-> **Important Unsigned Binary Disclosure:** Both the installer and application binaries are self-built without a commercial Authenticode code-signing certificate. Windows SmartScreen may display an *"Unknown publisher"* warning. Always verify the SHA-256 checksum against the release manifest before executing.
+> **Important Unsigned Binary & Provenance Disclosure:** Both the installer and application binaries are self-built without a commercial Authenticode code-signing certificate, so Windows SmartScreen may display an *"Unknown publisher"* warning. Release page assets (`GlassDock_1.0.1_x64-setup.exe` and `SHA256SUMS.txt`, as well as prior `v1.0.0`) were compiled locally via `scripts/safe-build.ps1` and scanned with Windows Defender prior to upload; GitHub Actions `release.yml` also produces independent unsigned CI workflow artifacts (`glassdock-windows-x64`) whose hashes correspond to their respective workflow run manifest. Always verify the SHA-256 checksum before executing.
 
 ---
 
@@ -110,7 +110,7 @@ If the native Windows taskbar ever remains hidden:
 
 ```mermaid
 flowchart LR
-  UI["React / TypeScript / WebGL2 UI\nStrict Non-Null CSP"] -->|"Least-Privilege Capabilities\n& Per-Window IPC Guard (94 cmds)"| Core["Rust / Tauri Core\ncommands.rs & AppState"]
+  UI["React / TypeScript / WebGL2 UI\nStrict Non-Null CSP"] -->|"Least-Privilege Capabilities\n& 94/94 require_window() Guard"| Core["Rust / Tauri Core\ncommands.rs & AppState"]
   Core --> Win32["Win32 Native Layer\ntaskbar · sentinel · wallpaper · apps_enum"]
   Core --> DB[("SQLite Store\n%APPDATA%\\glassdock\\glassdock.db")]
   Core -->|"Monitors Parent PID"| Guardian["glassdock-guardian.exe\nIndependent Taskbar Recovery"]
@@ -131,7 +131,7 @@ Observed measurements collected via [`scripts/benchmark-glassdock.ps1`](scripts/
 | **Idle CPU (`LiquidGlass_EcoON_Daily`)** | **0.132%** | `0.068%` minimal layout; `0.148%` with Eco OFF |
 | **Idle GPU (`LiquidGlass_EcoON_Daily`)** | **0.019%** | Sum of PDH `\GPU Engine(*)\Utilization Percentage`; reduced 64.8% vs Eco OFF (`0.054%`) |
 
-> **Scope Disclaimer:** Full details and CSV/JSON methodology are documented in [`PERFORMANCE.md`](PERFORMANCE.md). These benchmarks were **not repeated** after the final branding/documentation changes (`v1.0.0`), were collected on an isolated Windows execution desktop (`WinSta0\exebox`), and no comparative superiority claim against upstream Lucent is made.
+> **Scope Disclaimer:** Full details and CSV/JSON methodology are documented in [`PERFORMANCE.md`](PERFORMANCE.md). These benchmarks were **not repeated** after the final branding, documentation, and `v1.0.1` IPC guard updates, were collected on an isolated Windows execution desktop (`WinSta0\exebox`), and no comparative superiority claim against upstream Lucent is made.
 
 ---
 
@@ -139,7 +139,7 @@ Observed measurements collected via [`scripts/benchmark-glassdock.ps1`](scripts/
 
 See [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md) for full details:
 
-- **Hardened Attack Surface:** Zero AI CLI credential readers, zero DPAPI secret stores, zero `reqwest` HTTP clients (`cargo tree -i reqwest --locked` is empty on Windows), zero auto-updater, zero Screen Time/Clipboard/File-Shelf tracking, zero DXGI/`PrintWindow`/`BitBlt` screen pixel capture, zero `WH_KEYBOARD_LL`/`WH_MOUSE_LL` hooks, and non-null Content Security Policy.
+- **Hardened Attack Surface:** Zero AI CLI credential readers, zero DPAPI secret stores, zero `reqwest` HTTP clients (`cargo tree -i reqwest --locked` is empty on Windows), zero auto-updater, zero Screen Time/Clipboard/File-Shelf tracking, zero DXGI/`PrintWindow`/`BitBlt` screen pixel capture, zero `WH_KEYBOARD_LL`/`WH_MOUSE_LL` hooks, strict non-null Content Security Policy, and `94/94` IPC commands enforcing `require_window()`.
 - **Path & Launch Validation:** Unindexed remote/UNC (`\\`), device (`\??\`), mapped network drives, and script extensions (`.bat`, `.ps1`, `.py`, `.vbs`, etc.) are blocked prior to Shell invocation while supporting Windows App Execution Aliases and Store AUMIDs.
 - **Network Activity:** Across all benchmark and smoke test runs, `glassdock.exe` and `glassdock-guardian.exe` opened **`0` TCP sockets**. Standard Microsoft Edge `msedgewebview2.exe` runtime background connections (`:443` to Microsoft runtime endpoints) were observed separately at the WebView2 runtime layer, so GlassDock does **not** claim OS/runtime-wide zero packet activity.
 

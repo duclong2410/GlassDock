@@ -1,6 +1,6 @@
 [package]
 name = "glassdock-guardian"
-version = "1.0.0"
+version = "1.0.1"
 description = "Out-of-process taskbar recovery guardian for GlassDock (derivative of Lucent)"
 authors = ["Ayoub-Yone"]
 license = "MIT"

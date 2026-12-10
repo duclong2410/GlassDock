@@ -1,6 +1,6 @@
 [package]
 name = "glassdock"
-version = "1.0.0"
+version = "1.0.1"
 description = "GlassDock — Your desktop. Your glass. Your privacy. Hardened floating glass dock for Windows 11 (derivative of Lucent)."
 authors = ["Ayoub-Yone"]
 license = "MIT"
