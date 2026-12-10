@@ -81,6 +81,8 @@ export const ipc = {
   getAppIcon: (key: string) => invoke<string | null>("get_app_icon", { key }),
   activateWindow: (hwnd: number, icon?: [number, number, number, number]) =>
     invoke<void>("activate_window", { hwnd, icon: icon ?? null }),
+  setDockIconRects: (rects: [number, [number, number, number, number]][], fallback?: [number, number, number, number] | null) =>
+    invoke<void>("set_dock_icon_rects", { rects, fallback: fallback ?? null }),
 
   getWallpaperInfo: () => invoke<WallpaperInfo>("get_wallpaper_info"),
   getWallpaperImage: () => invoke<ArrayBuffer>("get_wallpaper_image"),

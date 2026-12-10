@@ -724,6 +724,9 @@ function renderWallpaperSlice(
   }
 
   const rgba = ctx.getImageData(0, 0, cw, ch).data;
+  // Release temporary 2D canvas backing store immediately rather than waiting for Chromium GC.
+  off.width = 0;
+  off.height = 0;
   const bgra = new Uint8Array(rgba.length);
   for (let i = 0; i < rgba.length; i += 4) {
     bgra[i] = rgba[i + 2];

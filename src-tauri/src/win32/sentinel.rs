@@ -19,7 +19,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, GetMessageW,
     MSG, RegisterClassW, RegisterWindowMessageW, TranslateMessage, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_ENDSESSION, WM_HOTKEY, WM_QUERYENDSESSION, WNDCLASSW,
     WM_CLOSE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP, LWA_ALPHA,
@@ -58,9 +59,11 @@ pub enum SentinelEvent {
     TaskbarRecreated,
     /// A volume arrived or left (WM_DEVICECHANGE): the USB widget re-lists its drives.
     DevicesChanged,
-    /// The laptop panel's brightness changed outside Lucent (Fn keys, Windows' slider), in percent.
+    /// Laptop panel's brightness changed outside Lucent.
     BrightnessChanged(u32),
     ForegroundChanged(isize),
+    MinimizeStart(isize),
+    MinimizeEnd(isize),
     /// Alt+Space (`searchHotkey`): open Lucent Safe search.
     SearchHotkey,
     /// System resumed from sleep / suspend: re-verify layout and taskbar state.
@@ -206,7 +209,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
 unsafe extern "system" fn foreground_hook(
     _hook: HWINEVENTHOOK,
-    _event: u32,
+    event: u32,
     hwnd: HWND,
     id_object: i32,
     _id_child: i32,
@@ -215,8 +218,15 @@ unsafe extern "system" fn foreground_hook(
 ) {
     // OBJID_WINDOW == 0; WINEVENT_SKIPOWNPROCESS already filters lucent's own windows.
     if id_object == 0 && !hwnd.is_invalid() {
-        LAST_EXTERNAL_FOREGROUND.store(hwnd.0 as isize, Ordering::SeqCst);
-        dispatch(SentinelEvent::ForegroundChanged(hwnd.0 as isize));
+        match event {
+            EVENT_SYSTEM_FOREGROUND => {
+                LAST_EXTERNAL_FOREGROUND.store(hwnd.0 as isize, Ordering::SeqCst);
+                dispatch(SentinelEvent::ForegroundChanged(hwnd.0 as isize));
+            }
+            EVENT_SYSTEM_MINIMIZESTART => dispatch(SentinelEvent::MinimizeStart(hwnd.0 as isize)),
+            EVENT_SYSTEM_MINIMIZEEND => dispatch(SentinelEvent::MinimizeEnd(hwnd.0 as isize)),
+            _ => {}
+        }
     }
 }
 
@@ -297,6 +307,15 @@ pub fn start(callback: Callback) {
                 0,
                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
             );
+            let min_hook = SetWinEventHook(
+                EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MINIMIZEEND,
+                None,
+                Some(foreground_hook),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
             THREAD_ID.store(GetCurrentThreadId(), Ordering::SeqCst);
             HWND_SENTINEL.store(hwnd.0 as isize, Ordering::SeqCst);
             // Whatever was asked before this thread ran: Alt+Space and the reserved bands.
@@ -316,6 +335,9 @@ pub fn start(callback: Callback) {
             }
             if !hook.is_invalid() {
                 let _ = UnhookWinEvent(hook);
+            }
+            if !min_hook.is_invalid() {
+                let _ = UnhookWinEvent(min_hook);
             }
             HWND_SENTINEL.store(0, Ordering::SeqCst);
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_RESTORE_ID);

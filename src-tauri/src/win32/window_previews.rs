@@ -73,6 +73,12 @@ pub fn focus(hwnd: i64) -> Result<(), String> {
     let h = hwnd_of(hwnd);
     unsafe {
         if IsIconic(h).as_bool() {
+            if super::window_anim::is_enabled() {
+                if let Some(icon) = super::window_anim::icon_for_hwnd(hwnd) {
+                    super::window_anim::restore(h, icon, apps_enum::focus);
+                    return Ok(());
+                }
+            }
             let _ = ShowWindow(h, SW_RESTORE);
         }
     }
@@ -97,6 +103,12 @@ pub fn window_command(hwnd: i64, action: &str) -> Result<(), String> {
     unsafe {
         match action {
             "minimize" => {
+                if super::window_anim::is_enabled() {
+                    if let Some(icon) = super::window_anim::icon_for_hwnd(hwnd) {
+                        super::window_anim::minimize(h, icon);
+                        return Ok(());
+                    }
+                }
                 let _ = ShowWindow(h, SW_MINIMIZE);
                 Ok(())
             }

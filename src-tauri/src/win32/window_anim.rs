@@ -7,7 +7,7 @@
 //! - Triggered ONLY by direct dock icon clicks when `window_animation_enabled` is true.
 //! - Uses RAII `TransitionGuard` so `DWMWA_TRANSITIONS_FORCEDISABLED` can never leak stuck on panic/early return.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -35,11 +35,18 @@ use windows::core::{BOOL, w};
 
 const NORMAL_MS: u32 = 310;
 const INSTANT_SETTLE: Duration = Duration::from_millis(220);
+const RESTORE_HOLD: Duration = Duration::from_millis(70);
+const RESTORE_FADE: Duration = Duration::from_millis(80);
+const MAX_CACHED_RECTS: usize = 64;
+pub const RESTORE_EASE: (f32, f32, f32, f32) = (0.16, 1.0, 0.3, 1.0);
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static STYLE: AtomicU8 = AtomicU8::new(0);
 static SPEED_MS: AtomicU32 = AtomicU32::new(NORMAL_MS);
 static BUSY: Lazy<Mutex<HashSet<isize>>> = Lazy::new(|| Mutex::new(HashSet::new()));
+static ICONS: Lazy<Mutex<HashMap<isize, RECT>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+static DOCK_FALLBACK_ICON: Lazy<Mutex<Option<RECT>>> = Lazy::new(|| Mutex::new(None));
+static LAST_BOUNDS: Lazy<Mutex<HashMap<isize, (Rf, (f32, f32, f32, f32))>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Style {
@@ -73,8 +80,8 @@ impl Style {
             (Style::Pop, true) => 360,
             (Style::Glide, false) => 320,
             (Style::Glide, true) => 380,
-            (Style::Genie, false) => 420,
-            (Style::Genie, true) => 460,
+            (Style::Genie, false) => 480,
+            (Style::Genie, true) => 520,
             (Style::Instant, _) => NORMAL_MS,
         };
         (base * SPEED_MS.load(Ordering::Relaxed) / NORMAL_MS) as u64
@@ -111,6 +118,39 @@ fn current_style() -> Style {
 
 pub fn busy() -> bool {
     !BUSY.lock().is_empty()
+}
+
+pub fn busy_for(hwnd_raw: isize) -> bool {
+    BUSY.lock().contains(&hwnd_raw)
+}
+
+pub fn set_icon_rects(rects: impl IntoIterator<Item = (isize, RECT)>, fallback: Option<RECT>) {
+    let map: HashMap<isize, RECT> = rects.into_iter().take(MAX_CACHED_RECTS).collect();
+    *ICONS.lock() = map;
+    *DOCK_FALLBACK_ICON.lock() = fallback;
+}
+
+pub fn icon_for_hwnd(hwnd_raw: i64) -> Option<RECT> {
+    let key = hwnd_raw as isize;
+    ICONS.lock().get(&key).copied().or_else(|| *DOCK_FALLBACK_ICON.lock())
+}
+
+pub fn remember_bounds(hwnd: HWND) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let Some(win) = visible_bounds(hwnd) else {
+        return;
+    };
+    let frame = source_frame(hwnd).unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
+    let mut cache = LAST_BOUNDS.lock();
+    let key = hwnd.0 as isize;
+    if cache.len() >= MAX_CACHED_RECTS && !cache.contains_key(&key) {
+        if let Some(evict) = cache.keys().next().copied() {
+            cache.remove(&evict);
+        }
+    }
+    cache.insert(key, (win, frame));
 }
 
 /// Validates screen-pixel icon bounds sent from the dock UI before passing to animation math.
@@ -362,9 +402,54 @@ pub fn minimize(hwnd: HWND, icon: RECT) {
         overlay.show();
         minimize_window(h);
         if wait_iconic(h) {
-            overlay.run(style.ms(false), false);
+            overlay.run(style.ms(false), false, None);
         }
     });
+}
+
+/// Trigger Genie/style suction when Windows minimizes a tracked window externally (native title-bar `-` button or Win+Down).
+pub fn on_external_minimize(hwnd_raw: isize) {
+    if !is_enabled() || hwnd_raw == 0 || busy_for(hwnd_raw) {
+        return;
+    }
+    let style = current_style();
+    if style == Style::Instant {
+        return;
+    }
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    let cached = LAST_BOUNDS.lock().get(&hwnd_raw).copied();
+    let icon = ICONS
+        .lock()
+        .get(&hwnd_raw)
+        .copied()
+        .or_else(|| cached.and_then(|_| *DOCK_FALLBACK_ICON.lock()));
+    let Some(icon) = icon else { return };
+    let bounds = cached.or_else(|| {
+        let win = visible_bounds(hwnd)?;
+        let frame = source_frame(hwnd).unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
+        Some((win, frame))
+    });
+    let Some((win, frame)) = bounds else { return };
+    spawn(hwnd, move |h| {
+        let _guard = TransitionGuard::disable(h);
+        let Some(overlay) = Overlay::new_with_frame(h, win, Rf::from_rect(icon), style, Some(frame)) else {
+            return;
+        };
+        overlay.frame(0.0);
+        overlay.show();
+        let deadline = Instant::now() + Duration::from_millis(80);
+        while unsafe { !IsIconic(h).as_bool() } && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        overlay.run(style.ms(false), false, None);
+    });
+}
+
+pub fn on_external_restore(hwnd_raw: isize) {
+    if hwnd_raw == 0 || busy_for(hwnd_raw) {
+        return;
+    }
+    remember_bounds(HWND(hwnd_raw as *mut core::ffi::c_void));
 }
 
 pub fn restore(hwnd: HWND, icon: RECT, focus: fn(HWND)) {
@@ -394,13 +479,11 @@ pub fn restore(hwnd: HWND, icon: RECT, focus: fn(HWND)) {
         };
         overlay.frame(1.0);
         overlay.show();
-        overlay.run(style.ms(true), true);
+        overlay.run(style.ms(true), true, Some(RESTORE_EASE));
         restore_window(h);
         focus(h);
-        // Let the restored window present on screen before removing the DWM thumbnail overlay (zero GDI pixel capture).
-        for _ in 0..3 {
-            let _ = unsafe { DwmFlush() };
-        }
+        // Time-based DWM thumbnail hold + fade avoids 240 Hz blink while Chromium/Electron apps paint (zero pixel capture).
+        overlay.hold_and_fade(RESTORE_HOLD, RESTORE_FADE);
     });
 }
 
@@ -534,12 +617,24 @@ fn source_frame(source: HWND) -> Option<(f32, f32, f32, f32)> {
 
 impl Overlay {
     fn new(source: HWND, win: Rf, icon: Rf, style: Style) -> Option<Self> {
+        Self::new_with_frame(source, win, icon, style, None)
+    }
+
+    fn new_with_frame(
+        source: HWND,
+        win: Rf,
+        icon: Rf,
+        style: Style,
+        cached_frame: Option<(f32, f32, f32, f32)>,
+    ) -> Option<Self> {
         if !register_class() {
             return None;
         }
         let (l, t) = (win.l.min(icon.l).floor(), win.t.min(icon.t).floor());
         let (r, b) = (win.r.max(icon.r).ceil(), win.b.max(icon.b).ceil());
-        let frame = source_frame(source).unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
+        let frame = cached_frame
+            .or_else(|| source_frame(source))
+            .unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
         unsafe {
             let instance = GetModuleHandleW(None).ok()?;
             let hwnd = CreateWindowExW(
@@ -557,9 +652,9 @@ impl Overlay {
                 None,
             )
             .ok()?;
-            // Curved multi-strip genie purely via DWM compositor thumbnails (zero pixel copy, bounded at 24..64 strips).
+            // Curved multi-strip genie purely via DWM compositor thumbnails (zero pixel copy, 240 Hz-safe 16..32 strips).
             let n = if style == Style::Genie {
-                strip_budget().min(((win.b - win.t) / 8.0) as usize).clamp(24, 64)
+                strip_budget().min(((win.b - win.t) / 8.0) as usize).clamp(16, 32)
             } else {
                 1
             };
@@ -587,10 +682,11 @@ impl Overlay {
         }
     }
 
-    fn frame(&self, p: f32) {
+    fn frame_with_opacity(&self, p: f32, opacity_override: Option<u8>) {
         let (fx, fy, fw, fh) = self.src_frame;
         let (ox, oy) = self.origin;
-        let (list, alpha) = layout(self.style, self.win, self.icon, p, self.thumbs.len());
+        let (list, computed_alpha) = layout(self.style, self.win, self.icon, p, self.thumbs.len());
+        let alpha = opacity_override.unwrap_or(computed_alpha);
         for (s, &id) in list.iter().zip(&self.thumbs) {
             let seam = if s.v1 < 1.0 { 1 } else { 0 };
             let props = DWM_THUMBNAIL_PROPERTIES {
@@ -621,10 +717,45 @@ impl Overlay {
         }
     }
 
-    fn run(&self, ms: u64, reverse: bool) {
+    fn frame(&self, p: f32) {
+        self.frame_with_opacity(p, None);
+    }
+
+    fn pump_and_flush() {
+        unsafe {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if DwmFlush().is_err() {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+    }
+
+    fn hold_and_fade(&self, hold: Duration, fade: Duration) {
+        self.frame_with_opacity(0.0, Some(255));
+        let hold_start = Instant::now();
+        while hold_start.elapsed() < hold {
+            Self::pump_and_flush();
+        }
+        let fade_start = Instant::now();
+        loop {
+            let t = (fade_start.elapsed().as_secs_f32() / fade.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
+            let alpha = (255.0 * (1.0 - t)).round() as u8;
+            self.frame_with_opacity(0.0, Some(alpha));
+            Self::pump_and_flush();
+            if t >= 1.0 {
+                break;
+            }
+        }
+    }
+
+    fn run(&self, ms: u64, reverse: bool, ease_override: Option<(f32, f32, f32, f32)>) {
         let start = Instant::now();
         let total = Duration::from_millis(ms.max(1));
-        let ease = self.style.ease();
+        let ease = ease_override.or_else(|| self.style.ease());
         let mut last_cost = Duration::from_millis(2);
         loop {
             let lead = last_cost + Duration::from_micros(500);
@@ -634,16 +765,7 @@ impl Overlay {
             let t = Instant::now();
             self.frame(if reverse { 1.0 - e } else { e });
             last_cost = t.elapsed().max(last_cost.mul_f32(0.85));
-            unsafe {
-                let mut msg = MSG::default();
-                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-                if DwmFlush().is_err() {
-                    std::thread::sleep(Duration::from_millis(16));
-                }
-            }
+            Self::pump_and_flush();
             if k >= 1.0 {
                 break;
             }
@@ -670,13 +792,17 @@ fn timing() -> Option<DWM_TIMING_INFO> {
     unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut info) }.ok().map(|_| info)
 }
 
+pub fn strips_for_period(period_us: f64) -> usize {
+    ((period_us * 0.28 / 42.0) as usize).clamp(16, 32)
+}
+
 fn strip_budget() -> usize {
     let mut freq = 0i64;
     let period_us = timing().and_then(|info| {
         unsafe { QueryPerformanceFrequency(&mut freq).ok()? };
         (freq > 0 && info.qpcRefreshPeriod > 0).then(|| info.qpcRefreshPeriod as f64 * 1e6 / freq as f64)
     });
-    period_us.map_or(36, |us| ((us * 0.5 / 42.0) as usize).clamp(24, 64))
+    period_us.map_or(28, strips_for_period)
 }
 
 fn next_vblank(lead: Duration) -> Option<Instant> {
@@ -700,7 +826,8 @@ fn next_vblank(lead: Duration) -> Option<Instant> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rf, Style, layout, strips, validate_icon_rect};
+    use super::{Rf, Style, bezier, RESTORE_EASE, icon_for_hwnd, layout, set_icon_rects, strips, strips_for_period, validate_icon_rect};
+    use windows::Win32::Foundation::RECT;
 
     #[test]
     fn genie_strips_curve_monotonically_toward_icon() {
@@ -730,5 +857,23 @@ mod tests {
         assert_eq!(layout(Style::Glide, win, icon, 0.5, 32).0.len(), 1);
         assert_eq!(layout(Style::Windows, win, icon, 0.5, 32).0.len(), 1);
         assert_eq!(layout(Style::Genie, win, icon, 0.5, 32).0.len(), 32);
+    }
+
+    #[test]
+    fn high_refresh_strip_budget_and_restore_ease_are_bounded() {
+        // 240 Hz (~4167 us) -> ~27 strips (< 32, well within 4.16 ms vblank); 60 Hz (16667 us) -> capped at 32.
+        let s240 = strips_for_period(4166.7);
+        let s60 = strips_for_period(16666.7);
+        assert!((16..=32).contains(&s240), "240Hz strips={s240}");
+        assert_eq!(s60, 32);
+        assert_eq!(bezier(RESTORE_EASE, 0.0), 0.0);
+        assert_eq!(bezier(RESTORE_EASE, 1.0), 1.0);
+        assert!(bezier(RESTORE_EASE, 0.25) > 0.4, "fast launch on restore");
+
+        let icon = RECT { left: 400, top: 1500, right: 448, bottom: 1548 };
+        let fallback = RECT { left: 1200, top: 1500, right: 1248, bottom: 1548 };
+        set_icon_rects([(999_999isize, icon)], Some(fallback));
+        assert_eq!(icon_for_hwnd(999_999).map(|r| r.left), Some(400));
+        assert_eq!(icon_for_hwnd(888_888).map(|r| r.left), Some(1200));
     }
 }

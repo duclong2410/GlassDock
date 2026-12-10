@@ -604,6 +604,22 @@ pub fn activate_window(window: WebviewWindow, hwnd: i64, icon: Option<[i32; 4]>)
 }
 
 #[tauri::command]
+pub fn set_dock_icon_rects(
+    window: WebviewWindow,
+    rects: Vec<(i64, [i32; 4])>,
+    fallback: Option<[i32; 4]>,
+) -> Result<(), String> {
+    require_window(&window, DOCK_ONLY)?;
+    let valid = rects
+        .into_iter()
+        .take(64)
+        .filter_map(|(h, r)| window_anim::validate_icon_rect(r).map(|rect| (h as isize, rect)));
+    let fb = fallback.and_then(window_anim::validate_icon_rect);
+    window_anim::set_icon_rects(valid, fb);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn launch_app(window: WebviewWindow, path: String) -> Result<(), String> {
     require_window(&window, INTERACTIVE_WINDOWS)?;
     blocking(move || {

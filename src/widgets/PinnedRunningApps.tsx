@@ -407,6 +407,46 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   const ordered = orderApps(apps, settings?.appOrder ?? []);
   const shown = preview ? ordered : orderApps(ordered, [], settings?.appsMax ?? 0);
 
+  // Sync icon screen positions so native `-` minimize buttons and window previews animate cleanly into the dock.
+  useEffect(() => {
+    if (preview) return;
+    let alive = true;
+    const syncRects = () => {
+      void screenOrigin()
+        .then((origin) => {
+          if (!alive || !stripRef.current) return;
+          const buttons = new Map<string, DOMRect>();
+          stripRef.current.querySelectorAll<HTMLElement>(":scope > [data-app-id]").forEach((btn) => {
+            const id = btn.dataset.appId;
+            const iconEl = btn.querySelector<HTMLElement>("[data-mag-icon]");
+            if (id && iconEl) buttons.set(id, iconEl.getBoundingClientRect());
+          });
+          const pairs: [number, ScreenRect][] = [];
+          for (const app of shown) {
+            const rect = buttons.get(app.id);
+            if (!rect || app.windows.length === 0) continue;
+            const sr = toScreen(rect, origin);
+            for (const w of app.windows) {
+              pairs.push([w.hwnd, sr]);
+            }
+          }
+          const sr = stripRef.current.getBoundingClientRect();
+          const cx = (sr.left + sr.right) / 2;
+          const cy = (sr.top + sr.bottom) / 2;
+          const fallback = sr.width > 0 && sr.height > 0 ? toScreen(new DOMRect(cx - 24, cy - 24, 48, 48), origin) : null;
+          void ipc.setDockIconRects(pairs, fallback).catch(() => undefined);
+        })
+        .catch(() => undefined);
+    };
+    const rafId = window.requestAnimationFrame(syncRects);
+    const offLayout = subscribe("dock:layout", () => window.requestAnimationFrame(syncRects));
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(rafId);
+      offLayout();
+    };
+  }, [shown, preview]);
+
   // Drag one icon sideways to a new slot. Slots are walked by screen `left` (the strip is mirrored in RTL).
   const stripRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<{ id: string; from: number; to: number; dx: number; rects: DOMRect[] } | null>(null);

@@ -257,6 +257,7 @@ pub fn run() {
             commands::export_recipe,
             commands::search_hotkey_status,
             commands::launch_new_window,
+            commands::set_dock_icon_rects,
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
@@ -340,8 +341,15 @@ pub fn run() {
                     let _ = sentinel_handle.emit("brightness:changed", percent);
                 }
                 SentinelEvent::ForegroundChanged(hwnd) => {
+                    win32::window_anim::remember_bounds(windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void));
                     window_manager::notify_foreground_changed();
                     let _ = window_manager::emit_to_docks(&sentinel_handle, "apps:foreground", hwnd as i64);
+                }
+                SentinelEvent::MinimizeStart(hwnd) => {
+                    win32::window_anim::on_external_minimize(hwnd);
+                }
+                SentinelEvent::MinimizeEnd(hwnd) => {
+                    win32::window_anim::on_external_restore(hwnd);
                 }
             }));
 
