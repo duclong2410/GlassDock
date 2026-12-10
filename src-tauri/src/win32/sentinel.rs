@@ -37,8 +37,37 @@ const DBT_DEVICEARRIVAL: u32 = 0x8000;
 const DBT_DEVICEREMOVECOMPLETE: u32 = 0x8004;
 const PBT_APMRESUMESUSPEND: u32 = 0x0007;
 const PBT_APMRESUMEAUTOMATIC: u32 = 0x0012;
+const WM_SYSCOLORCHANGE_MSG: u32 = 0x0015;
 const WM_SETTINGCHANGE_MSG: u32 = 0x001A;
 const SPI_SETDESKWALLPAPER_PARAM: usize = 0x0014;
+
+fn setting_change_section_matches(section: &str) -> bool {
+    section.eq_ignore_ascii_case("Control Panel\\Desktop")
+        || section.eq_ignore_ascii_case("Control Panel\\Colors")
+        || section.eq_ignore_ascii_case("ImmersiveColorSet")
+}
+
+fn is_wallpaper_setting_change(wparam: usize, lparam: isize) -> bool {
+    if wparam == SPI_SETDESKWALLPAPER_PARAM {
+        return true;
+    }
+    if wparam != 0 {
+        return false;
+    }
+    if lparam == 0 {
+        return true;
+    }
+    let ptr = lparam as *const u16;
+    let mut len = 0usize;
+    while len < 128 {
+        if unsafe { *ptr.add(len) } == 0 {
+            break;
+        }
+        len += 1;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+    setting_change_section_matches(&String::from_utf16_lossy(slice))
+}
 use windows::core::w;
 
 use super::taskbar;
@@ -179,7 +208,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             dispatch(SentinelEvent::SystemResumed);
             LRESULT(1)
         }
-        WM_SETTINGCHANGE_MSG if wparam.0 == SPI_SETDESKWALLPAPER_PARAM => {
+        WM_SYSCOLORCHANGE_MSG => {
+            dispatch(SentinelEvent::WallpaperChanged);
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE_MSG if is_wallpaper_setting_change(wparam.0, lparam.0) => {
             dispatch(SentinelEvent::WallpaperChanged);
             LRESULT(0)
         }
@@ -345,4 +378,22 @@ pub fn start(callback: Callback) {
             let _ = DestroyWindow(hwnd);
         })
         .expect("spawn sentinel thread");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SPI_SETDESKWALLPAPER_PARAM, is_wallpaper_setting_change, setting_change_section_matches};
+
+    #[test]
+    fn wallpaper_setting_change_matches_desktop_and_colors() {
+        assert!(is_wallpaper_setting_change(SPI_SETDESKWALLPAPER_PARAM, 0));
+        assert!(is_wallpaper_setting_change(0, 0));
+        assert!(!is_wallpaper_setting_change(99, 0));
+        assert!(setting_change_section_matches("Control Panel\\Desktop"));
+        assert!(setting_change_section_matches("control panel\\colors"));
+        assert!(setting_change_section_matches("ImmersiveColorSet"));
+        assert!(!setting_change_section_matches("Environment"));
+        let wide: Vec<u16> = "Control Panel\\Desktop\0".encode_utf16().collect();
+        assert!(is_wallpaper_setting_change(0, wide.as_ptr() as isize));
+    }
 }

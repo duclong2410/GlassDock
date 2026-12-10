@@ -418,18 +418,22 @@ pub fn on_external_minimize(hwnd_raw: isize) {
     }
     let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
     let cached = LAST_BOUNDS.lock().get(&hwnd_raw).copied();
+    let live = if !unsafe { IsIconic(hwnd).as_bool() } {
+        visible_bounds(hwnd).map(|win| {
+            let frame = source_frame(hwnd).unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
+            (win, frame)
+        })
+    } else {
+        None
+    };
+    let bounds = live.or(cached);
+    let Some((win, frame)) = bounds else { return };
     let icon = ICONS
         .lock()
         .get(&hwnd_raw)
         .copied()
-        .or_else(|| cached.and_then(|_| *DOCK_FALLBACK_ICON.lock()));
+        .or_else(|| *DOCK_FALLBACK_ICON.lock());
     let Some(icon) = icon else { return };
-    let bounds = cached.or_else(|| {
-        let win = visible_bounds(hwnd)?;
-        let frame = source_frame(hwnd).unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
-        Some((win, frame))
-    });
-    let Some((win, frame)) = bounds else { return };
     spawn(hwnd, move |h| {
         let _guard = TransitionGuard::disable(h);
         let Some(overlay) = Overlay::new_with_frame(h, win, Rf::from_rect(icon), style, Some(frame)) else {
@@ -805,6 +809,19 @@ fn strip_budget() -> usize {
     period_us.map_or(28, strips_for_period)
 }
 
+fn next_vblank_ticks(now: i64, mut vblank: i64, period: i64, freq: i64, lead: Duration) -> Option<u64> {
+    if freq <= 0 || period <= 0 || vblank <= 0 {
+        return None;
+    }
+    let ready = now.saturating_add((lead.as_nanos() as i128 * freq as i128 / 1_000_000_000) as i64);
+    if vblank <= ready {
+        let steps = (ready - vblank) / period + 1;
+        vblank = vblank.saturating_add(steps.saturating_mul(period));
+    }
+    let delta = (vblank as i128 - now as i128) * 1_000_000_000 / freq as i128;
+    (delta >= 0).then(|| delta as u64)
+}
+
 fn next_vblank(lead: Duration) -> Option<Instant> {
     let info = timing()?;
     let (mut now, mut freq) = (0i64, 0i64);
@@ -812,21 +829,14 @@ fn next_vblank(lead: Duration) -> Option<Instant> {
         QueryPerformanceCounter(&mut now).ok()?;
         QueryPerformanceFrequency(&mut freq).ok()?;
     }
-    let period = info.qpcRefreshPeriod as i64;
-    if freq <= 0 || period <= 0 {
-        return None;
-    }
-    let ready = now + (lead.as_nanos() as i128 * freq as i128 / 1_000_000_000) as i64;
-    let mut vblank = info.qpcVBlank as i64;
-    while vblank <= ready {
-        vblank += period;
-    }
-    Some(Instant::now() + Duration::from_nanos(((vblank - now) as i128 * 1_000_000_000 / freq as i128) as u64))
+    next_vblank_ticks(now, info.qpcVBlank as i64, info.qpcRefreshPeriod as i64, freq, lead)
+        .map(|ns| Instant::now() + Duration::from_nanos(ns))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Rf, Style, bezier, RESTORE_EASE, icon_for_hwnd, layout, set_icon_rects, strips, strips_for_period, validate_icon_rect};
+    use super::{Rf, Style, bezier, RESTORE_EASE, icon_for_hwnd, layout, next_vblank_ticks, set_icon_rects, strips, strips_for_period, validate_icon_rect};
+    use std::time::Duration;
     use windows::Win32::Foundation::RECT;
 
     #[test]
@@ -875,5 +885,17 @@ mod tests {
         set_icon_rects([(999_999isize, icon)], Some(fallback));
         assert_eq!(icon_for_hwnd(999_999).map(|r| r.left), Some(400));
         assert_eq!(icon_for_hwnd(888_888).map(|r| r.left), Some(1200));
+    }
+
+    #[test]
+    fn next_vblank_ticks_guards_zero_and_computes_o1() {
+        let lead = Duration::from_millis(2);
+        assert_eq!(next_vblank_ticks(1_000_000_000, 0, 41_667, 10_000_000, lead), None);
+        assert_eq!(next_vblank_ticks(1_000_000_000, 10, 0, 10_000_000, lead), None);
+        assert_eq!(next_vblank_ticks(1_000_000_000, 10, 41_667, 0, lead), None);
+        // Very old vblank relative to uptime-scale `now` must resolve in O(1) strictly ahead of now + lead.
+        let ns = next_vblank_ticks(1_000_000_000_000, 50_000, 41_667, 10_000_000, lead).unwrap();
+        assert!(ns > 2_000_000);
+        assert!(ns < 2_000_000 + 5_000_000);
     }
 }

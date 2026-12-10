@@ -909,13 +909,15 @@ export function LiquidGlassCanvas(props: {
     };
     redraw.current = scheduleDraw;
 
-    const wallpaperRef = {
+    let wallpaperRef = {
       hash: "",
       info: null as WallpaperInfo | null,
       bitmap: null as ImageBitmap | null,
       inflight: false,
       queued: false,
     };
+    let retryTimer: number | null = null;
+    let followupTimer: number | null = null;
 
     const uploadWallpaper = () => {
       if (disposed || lost || solidRef.current || !wallpaperRef.info) return;
@@ -928,7 +930,7 @@ export function LiquidGlassCanvas(props: {
       scheduleDraw();
     };
 
-    const refreshWallpaper = async () => {
+    const refreshWallpaper = async (attempt = 0) => {
       if (disposed || lost || solidRef.current) return;
       if (wallpaperRef.inflight) {
         wallpaperRef.queued = true;
@@ -960,11 +962,18 @@ export function LiquidGlassCanvas(props: {
         uploadWallpaper();
       } catch (err) {
         console.warn("[lucent] static wallpaper refraction failed", err);
+        if (!disposed && !lost && !solidRef.current && attempt < 2) {
+          if (retryTimer !== null) clearTimeout(retryTimer);
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            void refreshWallpaper(attempt + 1);
+          }, 450);
+        }
       } finally {
         wallpaperRef.inflight = false;
         if (wallpaperRef.queued && !disposed) {
           wallpaperRef.queued = false;
-          void refreshWallpaper();
+          void refreshWallpaper(0);
         }
       }
     };
@@ -1009,15 +1018,23 @@ export function LiquidGlassCanvas(props: {
     canvas.addEventListener("webglcontextrestored", onRestored);
 
     const offWallpaper = subscribe("wallpaper:changed", () => {
-      if (!solidRef.current) void refreshWallpaper();
+      if (solidRef.current) return;
+      void refreshWallpaper(0);
+      if (followupTimer !== null) clearTimeout(followupTimer);
+      followupTimer = window.setTimeout(() => {
+        followupTimer = null;
+        if (!disposed && !lost && !solidRef.current) void refreshWallpaper(0);
+      }, 350);
     });
     const offLayout = subscribe("dock:layout", () => {
-      if (!solidRef.current) void refreshWallpaper();
+      if (!solidRef.current) void refreshWallpaper(0);
     });
-    if (!solidRef.current) void refreshWallpaper();
+    if (!solidRef.current) void refreshWallpaper(0);
 
     return () => {
       disposed = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
+      if (followupTimer !== null) clearTimeout(followupTimer);
       redraw.current = null;
       rendererRef.current = null;
       wallpaperRef.bitmap?.close();

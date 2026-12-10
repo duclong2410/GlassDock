@@ -73,7 +73,7 @@ Total process count observed across all profiles: **8 processes** (`2` native pr
 
 ### Key Observations
 1. **Liquid Glass vs Frosted:**
-   - Switching from `liquid-glass` to `frosted` cuts total Working Set by `~29.8 MB` (`200.88 -> 171.10 MB`) and total Private Memory by `~159.4 MB` (`389.05 -> 229.68 MB`) because the WebGL2 shader / ANGLE GPU surface allocations are skipped.
+   - Switching from `liquid-glass` to `frosted` cuts total Working Set by `~29.8 MB` (`200.88 -> 171.10 MB`) and total Private Memory by `~159.4 MB` (`389.05 -> 229.68 MB`) because the full-resolution static wallpaper `ImageBitmap` and WebGL2 blur pyramid allocations are skipped (while `glassBulge = true` keeps only a lightweight 32x16 flat WebGL2 source).
 2. **Eco Mode ON vs OFF (Liquid Glass):**
    - Enabling `ecoMode = true` reduced average idle PDH GPU utilization by **64.8%** (`0.054% -> 0.019%` avg; peak `0.094% -> 0.056%`) and slightly trimmed idle CPU (`0.148% -> 0.132%`).
 3. **Widget Resource Cost (Daily 10 widgets vs Minimal 2 widgets):**

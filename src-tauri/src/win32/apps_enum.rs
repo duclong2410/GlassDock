@@ -455,9 +455,28 @@ fn expand_env_vars(raw: &str) -> String {
     }
 }
 
+fn is_safe_pidl_parsing_name(p: &str) -> bool {
+    let trimmed = p.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("file://") {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
+        return is_safe_local_file(trimmed);
+    }
+    true
+}
+
 /// Inspect a `.lnk` target cleanly:
 /// - Non-empty `GetPath` expands env vars and must satisfy `is_safe_local_file`.
-/// - Empty `GetPath` (MSI advertised or Store/MSIX `.lnk`) checks `GetIDList` parsing name to reject UNC (`\\`, `//`)
+/// - Empty `GetPath` (MSI advertised or Store/MSIX `.lnk`) validates `GetIDList` parsing name (`is_safe_pidl_parsing_name`)
 ///   and returns `PackagedOrAdvertised`.
 pub fn inspect_shortcut_target(path: &str) -> ShortcutCheck {
     if !is_safe_local_file(path) {
@@ -498,7 +517,7 @@ pub fn inspect_shortcut_target(path: &str) -> ShortcutCheck {
                     });
                 ILFree(Some(pidl));
                 if let Some(p) = parsing {
-                    if p.starts_with(r"\\") || p.starts_with("//") {
+                    if !is_safe_pidl_parsing_name(&p) {
                         return ShortcutCheck::Unsafe;
                     }
                 }
@@ -1704,5 +1723,15 @@ mod aumid_tests {
             super::ShortcutCheck::PackagedOrAdvertised,
             super::ShortcutCheck::Unsafe
         );
+    }
+
+    #[test]
+    fn pidl_parsing_name_rejects_unc_urls_and_allows_shell_aumid() {
+        assert!(!super::is_safe_pidl_parsing_name(r"\\fileserver\share\app.exe"));
+        assert!(!super::is_safe_pidl_parsing_name("//server/share/app.exe"));
+        assert!(!super::is_safe_pidl_parsing_name("https://evil.example/payload"));
+        assert!(!super::is_safe_pidl_parsing_name("http://intranet/run"));
+        assert!(!super::is_safe_pidl_parsing_name("file://server/share/app.exe"));
+        assert!(super::is_safe_pidl_parsing_name("::{4234D49B-0245-4DF3-B780-3893943456E1}\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
     }
 }

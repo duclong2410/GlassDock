@@ -126,7 +126,7 @@ pub fn window_command(hwnd: i64, action: &str) -> Result<(), String> {
 // Live previews: pure DWM compositor thumbnails (no CPU/GDI window pixel reading)
 // ---------------------------------------------------------------------------------------------
 
-static LIVE: Lazy<Mutex<Vec<(i64, isize)>>> = Lazy::new(|| Mutex::new(Vec::new()));
+static LIVE: Lazy<Mutex<Vec<(isize, i64, isize)>>> = Lazy::new(|| Mutex::new(Vec::new()));
 
 pub fn fit_in(boxed: RECT, src_w: i32, src_h: i32) -> RECT {
     let (bw, bh) = (boxed.right - boxed.left, boxed.bottom - boxed.top);
@@ -153,8 +153,8 @@ pub fn set_live(dest: isize, css_width: f64, items: Vec<(i64, [f64; 4])>) -> Res
                 && !unsafe { IsIconic(hwnd_of(*h)).as_bool() }
         })
         .collect();
-    live.retain(|(h, thumb)| {
-        let keep = wanted.iter().any(|(w, _)| w == h);
+    live.retain(|(d, h, thumb)| {
+        let keep = *d != dest || wanted.iter().any(|(w, _)| w == h);
         if !keep {
             unsafe {
                 let _ = DwmUnregisterThumbnail(*thumb);
@@ -169,11 +169,11 @@ pub fn set_live(dest: isize, css_width: f64, items: Vec<(i64, [f64; 4])>) -> Res
     let dest_hwnd = HWND(dest as *mut core::ffi::c_void);
     for (hwnd, r) in wanted {
         let source = hwnd_of(hwnd);
-        let thumb = match live.iter().find(|(h, _)| *h == hwnd) {
-            Some((_, t)) => *t,
+        let thumb = match live.iter().find(|(d, h, _)| *d == dest && *h == hwnd) {
+            Some((_, _, t)) => *t,
             None => match unsafe { DwmRegisterThumbnail(dest_hwnd, source) } {
                 Ok(t) => {
-                    live.push((hwnd, t));
+                    live.push((dest, hwnd, t));
                     t
                 }
                 Err(_) => continue,

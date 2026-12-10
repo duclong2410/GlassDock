@@ -1129,6 +1129,7 @@ const APPEARANCE_DEFAULTS: Partial<Settings> = {
   theme: "frosted",
   size: "medium",
   accent: "#0A84FF",
+  glassTint: "clear",
   glassFrostLevel: DEFAULT_FROST_LEVEL,
   clearMode: false,
   musicAmbiance: false,

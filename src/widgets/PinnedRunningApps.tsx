@@ -557,7 +557,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
         ipc.pinPaths(programs).then(reload, (e) => setError(errorMessage(e)));
         return;
       }
-      const target = app && (app.pinnedPath ?? app.exePath);
+      const target = app && (app.pinnedPath ?? app.launchPath ?? app.exePath);
       if (!app || !target || payload.paths.length === 0) return;
       setDrops((d) => ({ ...d, [app.id]: (d[app.id] ?? 0) + 1 }));
       ipc.openFilesWith(target, payload.paths).catch((e) => setError(errorMessage(e)));
